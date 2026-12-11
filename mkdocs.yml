@@ -2,8 +2,8 @@
 #
 # Build it with docs/apps/build_site.py (one folder per SDK version, and the
 # version selector's versions.json), never by publishing this folder alone.
-# The site's address is the ONE place a domain goes, and none is decided
-# yet: APPS_DOCS_SITE_URL, empty until the docs are published.
+# The site's address is the ONE place a domain goes: APPS_DOCS_SITE_URL,
+# empty for a local build and set by the job that publishes the site.
 site_name: Tower Apps
 site_description: Build Apps that run on Tower-managed routers
 site_url: !ENV [APPS_DOCS_SITE_URL, ""]
