@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# The tower-app crate: safe Rust over the Tower App host API (tower.h).
+# Standalone on purpose - no workspace inheritance - because
+# `tower-app new --lang rust` copies this file and src/lib.rs into every new
+# project's vendor/tower-app/, where no workspace is.
+[package]
+name = "tower-app"
+version = "0.1.0"
+edition = "2021"
+description = "Safe wrappers over the Tower App host API (module tower, api 1)"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["panic-handler"]
+# A #[panic_handler] that traps, on wasm32 only. Turn it off to bring your own.
+panic-handler = []

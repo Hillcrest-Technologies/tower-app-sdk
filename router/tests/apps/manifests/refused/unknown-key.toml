@@ -1,0 +1,5 @@
+# refused: unknown key colour
+name = "a"
+version = "1"
+api = 1
+colour = "red"

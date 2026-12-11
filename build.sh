@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# ============================================================================
+# Build the Apps this repository carries - the samples in examples/ and the
+# test Apps in ../tests/apps/src/ - into the WebAssembly modules committed
+# beside them, or check that the committed ones are those sources' build.
+#
+#   bash agent-c/apps-sdk/build.sh            rebuild every .wasm
+#   bash agent-c/apps-sdk/build.sh --check    rebuild into a scratch directory
+#                                             and compare byte for byte; with
+#                                             no wasi-sdk here, compare the
+#                                             sources with the digests the
+#                                             last rebuild recorded instead
+#
+# WHY THE .wasm FILES ARE COMMITTED. The App host's tests (tests/
+# apps_host_test.c) run real Apps, and the CI image that runs `build.sh
+# test` has no wasi-sdk - a 100 MB toolchain for a dozen small modules. So
+# the modules are built here, where wasi-sdk is (WASI_SDK, /opt/wasi-sdk by
+# default: wasi-sdk 34, clang 23.1, sha256 b761e3a0721dbae9c09a0059e5fd
+# b2bf917d1b4a8a7b430fb3b5aafb0984b2c4 for the x86_64 Linux tarball), and
+# the test step runs --check.
+#
+# BOUNDARY: without wasi-sdk, --check proves the sources, tower.h and this
+# script are the ones the committed modules were built from (SOURCES.sha256
+# below, written by every rebuild) - not that the modules are their build.
+# Only a run with wasi-sdk proves that; run it after any change here.
+#
+# Exit codes, as .claude/docs-only.py's: 0 the modules match, 1 they do not,
+# 2 could not check (no sha256sum, no digests file).
+# ============================================================================
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TESTS="$HERE/../tests/apps"
+WASI="${WASI_SDK:-/opt/wasi-sdk}"
+DIGESTS="$TESTS/wasm/SOURCES.sha256"
+
+# No libc and no WASI: the host API is an App's only import. The stack is
+# 8 KiB and the module starts with two pages, so memory_pages = 2 in a test
+# manifest is the module's whole start and any growth is the App asking.
+FLAGS="--target=wasm32-wasip1 -O2 -nostdlib -ffreestanding -fno-builtin
+       -Wl,--no-entry -Wl,-z,stack-size=8192 -Wl,--initial-memory=131072
+       -Wl,--max-memory=4194304 -Wl,--strip-all -I$HERE"
+
+# name : source : extra flags
+APPS=(
+    "pump-guard:$HERE/examples/pump_guard.c:"
+    "tank-alarm:$HERE/examples/tank-alarm/src/main.c:"
+    "echo:$TESTS/src/echo.c:"
+    "trap:$TESTS/src/bad.c:-DBAD_TRAP"
+    "loop:$TESTS/src/bad.c:-DBAD_LOOP"
+    "hog:$TESTS/src/bad.c:-DBAD_HOG"
+    "nosy:$TESTS/src/nosy.c:"
+    "badptr:$TESTS/src/badptr.c:"
+    "writer:$TESTS/src/writer.c:"
+    "rewriter:$TESTS/src/rewriter.c:"
+    "named:$TESTS/src/named.c:"
+    "wasi:$TESTS/src/refused.c:-DUSES_WASI"
+    "noinit:$TESTS/src/refused.c:-DNO_INIT"
+)
+
+out_of() {     # where name's committed module lives
+    case "$1" in
+        pump-guard) echo "$HERE/examples/pump-guard.wasm" ;;
+        # A sample that is a tower-app project: its module beside its
+        # app.toml, and the same bytes `tower-app build` makes there
+        # (apps-sdk/cli/tests/cli.rs holds the two to one set of flags).
+        tank-alarm) echo "$HERE/examples/tank-alarm/tank-alarm.wasm" ;;
+        *) echo "$TESTS/wasm/$1.wasm" ;;
+    esac
+}
+
+# Every input that decides the bytes, relative to agent-c/, sorted.
+inputs() {
+    (cd "$HERE/.." && printf '%s\n' apps-sdk/build.sh apps-sdk/tower.h \
+        apps-sdk/examples/pump_guard.c apps-sdk/examples/tank-alarm/src/main.c \
+        tests/apps/src/*.c | sort -u)
+}
+
+build_into() {   # dir: every module into dir/<name>.wasm
+    local dir="$1" spec name src extra
+    for spec in "${APPS[@]}"; do
+        IFS=: read -r name src extra <<< "$spec"
+        # shellcheck disable=SC2086
+        "$WASI/bin/clang" $FLAGS $extra -o "$dir/$name.wasm" "$src"
+    done
+}
+
+if [ "${1:-}" = "--check" ]; then
+    command -v sha256sum >/dev/null || { echo "no sha256sum"; exit 2; }
+    if [ -x "$WASI/bin/clang" ]; then
+        tmp="$(mktemp -d)"
+        trap 'rm -rf "$tmp"' EXIT
+        build_into "$tmp"
+        bad=0
+        for spec in "${APPS[@]}"; do
+            name="${spec%%:*}"
+            if ! cmp -s "$tmp/$name.wasm" "$(out_of "$name")"; then
+                echo "$(out_of "$name") is not its source's build - run" \
+                     "bash agent-c/apps-sdk/build.sh"
+                bad=1
+            fi
+        done
+        [ "$bad" = 0 ] && echo "    the committed Apps are their sources'" \
+                               "build (wasi-sdk at $WASI)"
+        exit "$bad"
+    fi
+    [ -f "$DIGESTS" ] || { echo "no $DIGESTS"; exit 2; }
+    if (cd "$HERE/.." && sha256sum -c --strict --quiet "$DIGESTS") &&
+       [ "$(cd "$HERE/.." && inputs)" = "$(awk '{print $2}' "$DIGESTS")" ]
+    then
+        echo "    no wasi-sdk here: the Apps' sources are the ones the" \
+             "committed modules were built from (SOURCES.sha256)"
+        exit 0
+    fi
+    echo "an App's source changed since its module was built - run" \
+         "bash agent-c/apps-sdk/build.sh where wasi-sdk is, and commit"
+    exit 1
+fi
+
+[ -x "$WASI/bin/clang" ] || { echo "no wasi-sdk at $WASI (set WASI_SDK)"; exit 2; }
+mkdir -p "$TESTS/wasm"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+build_into "$tmp"
+for spec in "${APPS[@]}"; do
+    name="${spec%%:*}"
+    cp "$tmp/$name.wasm" "$(out_of "$name")"
+    printf '    %-12s %6s bytes\n' "$name" "$(wc -c < "$(out_of "$name")")"
+done
+(cd "$HERE/.." && inputs | xargs sha256sum) > "$DIGESTS"

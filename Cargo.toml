@@ -1,0 +1,12 @@
+# The App SDK's Rust workspace: the tower-app command line (cli/) and the
+# tower-app crate an App written in Rust links (rust/). The C header, the
+# samples and build.sh sit beside them and are not cargo's.
+[workspace]
+resolver = "2"
+members = ["cli", "rust"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

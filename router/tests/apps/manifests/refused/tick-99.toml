@@ -1,0 +1,5 @@
+# refused: tick_ms 99
+name = "a"
+version = "1"
+api = 1
+tick_ms = 99

@@ -1,0 +1,12 @@
+# The build context is the repository's root (Dockerfile says why); only
+# agent-c/ and the packages' VERSION files go in, and no build output - the
+# image builds its own.
+*
+!agent-c
+!apps/provisioning/*/VERSION
+agent-c/dist
+agent-c/apps-sdk/target
+agent-c/apps-sdk/examples/*/build
+agent-c/apps-sdk/examples/*/dist
+agent-c/sysroot/static/host
+agent-c/sysroot/lib

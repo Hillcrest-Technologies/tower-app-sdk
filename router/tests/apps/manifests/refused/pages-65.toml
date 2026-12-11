@@ -1,0 +1,5 @@
+# refused: memory_pages 65
+name = "a"
+version = "1"
+api = 1
+memory_pages = 65

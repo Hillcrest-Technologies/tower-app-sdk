@@ -1,0 +1,866 @@
+# app.toml cases every manifest parser in this repo reads (S1, api 2).
+#
+# agent-c/tests/apps_manifest_test.c runs them through the router's parser
+# (src/runtime/apps_manifest.c) and apps/catalog/test_app_manifest.py through
+# Tower's port (apps/catalog/app_manifest.py): a case added here runs in
+# both, so the two cannot drift apart unnoticed. The App SDK's tower-app
+# may read it too.
+#
+# THE FORMAT. A line "=== ok" or "=== refused: <phrase>" opens a case, and
+# its text is every line after it up to the next "===" or the end, each
+# ending in a newline. A refusal must name <phrase> in its sentence. A line
+# that is exactly "@api2" stands for the three lines
+#     name = "a"
+#     version = "1"
+#     api = 2
+# Lines before the first "===" are this note. Nothing else is special.
+
+=== ok
+name = "tank-alarm"
+version = "1.0.0"
+api = 2
+description = "Raises an alarm when the tank runs low."
+tick_ms = 500
+
+[[equipment]]
+key = "drive"
+label = "The pump's drive"
+description = "AutoRamp reads it and sets its speed and run/stop."
+
+[[equipment]]
+key = "tank"
+label = "Tank level sensor"
+
+[[uses]]
+name = "speed_set"
+label = "Speed setpoint"
+equipment = "drive"
+access = "write"
+unit = "Hz"
+min = 30
+max = 60
+min_interval_ms = 1000
+
+[[uses]]
+name = "motor_freq"
+label = "Motor frequency"
+equipment = "drive"
+access = "read"
+unit = "Hz"
+
+[[uses]]
+name = "level"
+label = "Tank level"
+equipment = "tank"
+access = "read"
+unit = "m"
+
+[[config]]
+key     = "low_level"
+label   = "Low level alarm"
+type    = "number"
+unit    = "m"
+min     = 0.5
+max     = 10
+default = 1.5
+scope   = "router"
+
+[[config]]
+key     = "mode"
+label   = "Pump mode"
+type    = "choice"
+choices = ["auto", "manual"]
+labels  = ["Automatic", "Manual"]
+default = "auto"
+scope   = "fleet"
+
+[[config]]
+key     = "alarm_on"
+label   = "Raise the alarm"
+type    = "switch"
+default = true
+scope   = "router"
+
+[[config]]
+key     = "hold"
+label   = "Hold before alarm"
+type    = "duration"
+min     = "5s"
+max     = "10m"
+default = "30s"
+scope   = "router"
+
+[[config]]
+key     = "site_note"
+label   = "Note on the alarm"
+type    = "text"
+default = "Call the duty operator"
+scope   = "fleet"
+
+=== ok
+@api2
+
+=== ok
+@api2
+[[config]]
+key = "temp"
+label = "Temperature limit"
+type = "number"
+unit = "°C"
+default = -5.5
+scope = "fleet"
+
+=== ok
+@api2
+[[config]]
+key = "mode"
+label = "Mode"
+type = "choice"
+choices = ["a",
+           "b"]   # an array may span lines
+default = "b"
+scope = "router"
+
+=== refused: needs api 2
+name = "a"
+version = "1"
+api = 1
+[[equipment]]
+key = "drive"
+label = "Drive"
+
+=== refused: [[uses]] needs api 2
+name = "a"
+version = "1"
+api = 1
+[[uses]]
+name = "x"
+label = "X"
+equipment = "drive"
+access = "read"
+
+=== refused: [[config]] needs api 2
+name = "a"
+version = "1"
+api = 1
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+default = true
+scope = "fleet"
+
+=== refused: api 2, which has no reads
+@api2
+reads = ["pump1.>"]
+
+=== refused: api 2, which has no [[writes]]
+@api2
+[[writes]]
+role = "drive"
+register = "VSD.F"
+
+=== refused: api 2, which has no [config]
+@api2
+[config]
+gain = 3
+
+=== refused: asks for api 3
+name = "a"
+version = "1"
+api = 3
+
+=== refused: description must be a quoted string of at most 200
+@api2
+description = Raises an alarm
+
+=== refused: [[equipment]] 1 has no key
+@api2
+[[equipment]]
+label = "Drive"
+
+=== refused: [[equipment]] key "dr.ive" is not a key
+@api2
+[[equipment]]
+key = "dr.ive"
+label = "Drive"
+
+=== refused: [[equipment]] drive has no label
+@api2
+[[equipment]]
+key = "drive"
+
+=== refused: [[equipment]] drive label must be a quoted string
+@api2
+[[equipment]]
+key = "drive"
+label = ""
+
+=== refused: [[equipment]] drive label must be a quoted string
+@api2
+[[equipment]]
+key = "drive"
+label = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+=== refused: [[equipment]] drive description must be
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+description = "line\none"
+
+=== refused: lists [[equipment]] drive twice
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[equipment]]
+key = "drive"
+label = "Other"
+
+=== refused: [[equipment]] has an unknown key colour
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+colour = "red"
+
+=== refused: [[equipment]] gives key twice
+@api2
+[[equipment]]
+key = "drive"
+key = "pump"
+label = "Drive"
+
+=== refused: more than 8 [[equipment]]
+@api2
+[[equipment]]
+key = "e1"
+label = "E"
+[[equipment]]
+key = "e2"
+label = "E"
+[[equipment]]
+key = "e3"
+label = "E"
+[[equipment]]
+key = "e4"
+label = "E"
+[[equipment]]
+key = "e5"
+label = "E"
+[[equipment]]
+key = "e6"
+label = "E"
+[[equipment]]
+key = "e7"
+label = "E"
+[[equipment]]
+key = "e8"
+label = "E"
+[[equipment]]
+key = "e9"
+label = "E"
+
+=== refused: [[uses]] 1 has no name
+@api2
+[[uses]]
+label = "X"
+
+=== refused: [[uses]] name "a b" is not a name
+@api2
+[[uses]]
+name = "a b"
+
+=== refused: [[uses]] speed_set has no label
+@api2
+[[uses]]
+name = "speed_set"
+
+=== refused: [[uses]] speed_set names no equipment
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+
+=== refused: [[uses]] speed_set equipment "a.b" is not an equipment key
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "a.b"
+
+=== refused: [[uses]] speed_set has no access
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+
+=== refused: [[uses]] speed_set access "rw" is not "read" or "write"
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "rw"
+
+=== refused: [[uses]] speed_set unit must be a quoted string of 1 to 15
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "write"
+unit = "hertzhertzhertzh"
+
+=== refused: [[uses]] speed_set min x is not a number
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "write"
+min = x
+
+=== refused: [[uses]] speed_set max "60" is not a number
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "write"
+max = "60"
+
+=== refused: [[uses]] speed_set has min 60 above its max 30
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "write"
+min = 60
+max = 30
+
+=== refused: [[uses]] motor_freq reads, and min_interval_ms is for a write
+@api2
+[[uses]]
+name = "motor_freq"
+label = "Motor frequency"
+equipment = "drive"
+access = "read"
+min_interval_ms = 1000
+
+=== refused: [[uses]] speed_set min_interval_ms 86400001 is outside 0
+@api2
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "write"
+min_interval_ms = 86400001
+
+=== refused: lists [[uses]] speed_set twice
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "drive"
+access = "write"
+[[uses]]
+name = "speed_set"
+label = "Speed again"
+equipment = "drive"
+access = "read"
+
+=== refused: [[uses]] speed_set is on equipment pump, which no [[equipment]] declares
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "speed_set"
+label = "Speed"
+equipment = "pump"
+access = "write"
+
+=== refused: [[uses]] has an unknown key register
+@api2
+[[uses]]
+name = "speed_set"
+register = "VSD.F"
+
+=== refused: [[config]] 1 has no key
+@api2
+[[config]]
+label = "X"
+
+=== refused: [[config]] key "a.b" is not a key
+@api2
+[[config]]
+key = "a.b"
+
+=== refused: [[config]] key gain is not a key
+@api2
+[[config]]
+key = gain
+
+=== refused: lists [[config]] x twice
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+default = true
+scope = "fleet"
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+default = false
+scope = "fleet"
+
+=== refused: [[config]] x has no label
+@api2
+[[config]]
+key = "x"
+
+=== refused: [[config]] x has no type
+@api2
+[[config]]
+key = "x"
+label = "X"
+
+=== refused: [[config]] x type "colour" is not one of number, choice, switch, text, duration
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "colour"
+
+=== refused: [[config]] x has no scope
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+
+=== refused: [[config]] x scope "site" is not "fleet" or "router"
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+scope = "site"
+
+=== refused: [[config]] x has no default
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+scope = "fleet"
+
+=== refused: [[config]] x is a switch, which takes no unit
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+scope = "fleet"
+default = true
+unit = "m"
+
+=== refused: [[config]] x is a text, which takes no min
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "text"
+scope = "fleet"
+default = "a"
+min = 1
+
+=== refused: [[config]] x is a number, which takes no choices
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 1
+choices = ["a"]
+
+=== refused: [[config]] x is a duration, which takes no unit
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = "1s"
+unit = "s"
+
+=== refused: [[config]] x is a choice, which takes no max
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+choices = ["a"]
+default = "a"
+max = 3
+
+=== refused: [[config]] x unit must be a quoted string of 1 to 15
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 1
+unit = m
+
+=== refused: [[config]] x min low is not a number
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 1
+min = low
+
+=== refused: [[config]] x has min 10 above its max 1
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 1
+min = 10
+max = 1
+
+=== refused: [[config]] x default "1" is not a number
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = "1"
+
+=== refused: [[config]] x default 11 is outside its min and max
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 11
+max = 10
+
+=== refused: [[config]] x min "5" is not a duration
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = "30s"
+min = "5"
+
+=== refused: [[config]] x max "2d" is not a duration
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = "30s"
+max = "2d"
+
+=== refused: [[config]] x has min "10m" above its max "5s"
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = "30s"
+min = "10m"
+max = "5s"
+
+=== refused: [[config]] x default 30 is not a duration
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = 30
+
+=== refused: [[config]] x default "25h" is not a duration
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = "25h"
+
+=== refused: [[config]] x default "1s" is outside its min and max
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "duration"
+scope = "fleet"
+default = "1s"
+min = "5s"
+
+=== refused: [[config]] x default yes is not true or false
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "switch"
+scope = "fleet"
+default = yes
+
+=== refused: [[config]] x default must be a quoted string of at most 255
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "text"
+scope = "fleet"
+default = note
+
+=== refused: [[config]] x has no choices
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "a"
+
+=== refused: [[config]] x choices must be an array of 1 to 16
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "a"
+choices = []
+
+=== refused: [[config]] x choices must be an array of 1 to 16
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "a"
+choices = ["a b"]
+
+=== refused: [[config]] x choices must be an array of 1 to 16
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "a"
+choices = "a"
+
+=== refused: [[config]] x lists choice a twice
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "a"
+choices = ["a", "b", "a"]
+
+=== refused: [[config]] x labels must be an array of one quoted label per choice
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "a"
+choices = ["a", "b"]
+labels = ["A"]
+
+=== refused: [[config]] x default "c" is not one of its choices
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "choice"
+scope = "fleet"
+default = "c"
+choices = ["a", "b"]
+
+=== refused: [[config]] has an unknown key placeholder
+@api2
+[[config]]
+key = "x"
+placeholder = "y"
+
+=== refused: [[config]] gives type twice
+@api2
+[[config]]
+key = "x"
+type = "text"
+type = "switch"
+
+=== refused: [[config]] x default 1000000000
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+
+=== refused: [[uses]] s max 0x10 is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = 0x10
+
+=== refused: [[uses]] s max 0X1A is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = 0X1A
+
+=== refused: [[uses]] s max 1e400 is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = 1e400
+
+=== refused: [[uses]] s max -1e400 is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = -1e400
+
+=== refused: [[uses]] s max -inf is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = -inf
+
+=== refused: [[uses]] s max infinity is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = infinity
+
+=== refused: [[uses]] s max Inf is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = Inf
+
+=== refused: [[uses]] s max ١ is not a number
+@api2
+[[equipment]]
+key = "drive"
+label = "Drive"
+[[uses]]
+name = "s"
+label = "S"
+equipment = "drive"
+access = "write"
+max = ١
+
+=== refused: [[config]] x default 0x10 is not a number
+@api2
+[[config]]
+key = "x"
+label = "X"
+type = "number"
+scope = "fleet"
+default = 0x10
+
+=== refused: [[writes]] max ١ is not a number
+name = "a"
+version = "1"
+api = 1
+[[writes]]
+role = "drive"
+register = "R"
+max = ١
+
+=== refused: version must be a quoted string of 1 to 32
+name = "a"
+version = "ééééééééééééééééé"
+api = 2
+
+=== refused: [[equipment]] drive label must be a quoted string of 1 to 64
+@api2
+[[equipment]]
+key = "drive"
+label = "ééééééééééééééééééééééééééééééééé"
+
+=== ok
+@api2
+[[equipment]]
+key = "drive"
+label = "éééééééééééééééééééééééééééééééé"

@@ -1,0 +1,5 @@
+# As Tower's own: cli/build.rs looks for "\nchar *trim(char *s)\n{" in
+# router/src/util.c on Windows, the shell scripts run under bash, and the
+# committed App modules are held byte for byte.
+* text=auto eol=lf
+*.wasm binary

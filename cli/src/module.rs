@@ -1,0 +1,402 @@
+//! What the router's App host refuses in an app.wasm, checked on the
+//! author's machine first.
+//!
+//! A COPY, AND WHICH ONE. The host's checks are mod_apps.c's precheck and
+//! load_app, and they need WAMR, so they cannot be linked here the way the
+//! manifest parser is. This file carries each of them, with the host's
+//! sentence:
+//!
+//!   - every import a function of module "tower", one of the seven tower.h
+//!     names, with the signature the host links it with (load_app, the
+//!     NativeSymbol table `natives`) - no memory, table or global import;
+//!   - no start section, and no export named __post_instantiate or
+//!     __wasm_call_ctors, which WAMR would run inside instantiation
+//!     (precheck);
+//!   - the first memory's initial pages at most app.toml's memory_pages
+//!     (precheck);
+//!   - app_init and app_tick exported as () -> (), app_on_tag, when
+//!     exported, as (i32, i32, f64, i32) -> () (load_app, export_of);
+//!   - the module not empty and at most APP_WASM_MAX, 4 MiB (read_wasm).
+//!
+//! BOUNDARY. A module this passes can still be refused by the host for what
+//! only WAMR knows (a feature its build leaves out, a memory that grows past
+//! the cap at instantiation) or trap at run time. When mod_apps.c gains a
+//! check, this list is the place to add it; nothing fails when it does not.
+//! Well-formedness is wasmparser's validator, not this parser: the walk
+//! below runs only on a module that validated.
+
+/// The host API: name, params, results, in wasm value types. mod_apps.c's
+/// natives[] signatures: i = i32, I = i64, F = f64.
+const HOST_API: &[(&str, &[u8], &[u8])] = &[
+    ("tag_get", &[I32, I32, I32], &[I32]),
+    ("tag_subscribe", &[I32, I32, I32, I32], &[I32]),
+    ("tag_publish", &[I32, I32, F64, I32], &[I32]),
+    ("log", &[I32, I32, I32], &[]),
+    ("now_ms", &[], &[I64]),
+    ("config_get", &[I32, I32, I32, I32], &[I32]),
+    ("write", &[I32, I32, I32, I32, F64], &[I32]),
+];
+
+const I32: u8 = 0x7f;
+const I64: u8 = 0x7e;
+const F64: u8 = 0x7c;
+
+/// What a module that passed looks like, for the command's one line.
+#[derive(Debug)]
+pub struct Shape {
+    pub start_pages: u64,
+    pub imports: Vec<String>,
+    pub on_tag: bool,
+}
+
+#[derive(Clone)]
+struct FuncType {
+    params: Vec<u8>,
+    results: Vec<u8>,
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    p: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn byte(&mut self) -> Result<u8, String> {
+        let c = *self.b.get(self.p).ok_or("app.wasm ends inside a section")?;
+        self.p += 1;
+        Ok(c)
+    }
+    fn leb(&mut self) -> Result<u64, String> {
+        let (mut v, mut shift) = (0u64, 0u32);
+        loop {
+            let c = self.byte()?;
+            if shift < 64 {
+                v |= ((c & 0x7f) as u64) << shift;
+            }
+            if c & 0x80 == 0 {
+                return Ok(v);
+            }
+            shift += 7;
+        }
+    }
+    fn bytes(&mut self, n: usize) -> Result<&'a [u8], String> {
+        if self.p + n > self.b.len() {
+            return Err("app.wasm ends inside a section".into());
+        }
+        let s = &self.b[self.p..self.p + n];
+        self.p += n;
+        Ok(s)
+    }
+    fn name(&mut self) -> Result<String, String> {
+        let n = self.leb()? as usize;
+        Ok(String::from_utf8_lossy(self.bytes(n)?).into_owned())
+    }
+    fn vec_valtypes(&mut self) -> Result<Vec<u8>, String> {
+        let n = self.leb()? as usize;
+        let mut v = Vec::with_capacity(n);
+        for _ in 0..n {
+            v.push(self.byte()?);
+        }
+        Ok(v)
+    }
+}
+
+fn sig(params: &[u8], results: &[u8]) -> String {
+    let t = |v: &u8| match *v {
+        I32 => "i32",
+        I64 => "i64",
+        0x7d => "f32",
+        F64 => "f64",
+        _ => "?",
+    };
+    let p: Vec<&str> = params.iter().map(t).collect();
+    let r: Vec<&str> = results.iter().map(t).collect();
+    format!("({}) -> ({})", p.join(", "), r.join(", "))
+}
+
+/// The host's refusals of `wasm` under an app.toml allowing `memory_pages`:
+/// Ok with its shape, or Err with every sentence the host would say first.
+/// mod_apps.c APP_WASM_MAX: the largest app.wasm the host reads.
+pub const WASM_MAX: usize = 4 * 1024 * 1024;
+
+/// Why an app.wasm was not read.
+#[derive(Debug)]
+pub enum ReadErr {
+    Missing,
+    NotRegular,
+    TooBig(u64),
+    Io(std::io::Error),
+}
+
+impl ReadErr {
+    /// As a command's failure: too big is the host's refusal, the rest are
+    /// a read that did not happen.
+    pub fn fail(&self, p: &std::path::Path) -> crate::Fail {
+        match self {
+            ReadErr::Missing => crate::could_not(format!("there is no {}", p.display())),
+            ReadErr::NotRegular => {
+                crate::could_not(format!("cannot read {}: not a regular file (the router reads only one)", p.display()))
+            }
+            ReadErr::TooBig(n) => crate::refused(format!(
+                "the router would refuse {}:\n  app.wasm is empty or more than {} bytes ({} here)",
+                p.display(),
+                WASM_MAX,
+                n
+            )),
+            ReadErr::Io(e) => crate::could_not(format!("cannot read {}: {}", p.display(), e)),
+        }
+    }
+}
+
+/// app.wasm read as the host reads it (mod_apps.c read_wasm): a regular
+/// file, at most WASM_MAX, its type and size known BEFORE any byte is read -
+/// so a FIFO by that name is refused rather than waited on, and a huge file
+/// is refused rather than loaded (!573 follow-up 4).
+pub fn read(p: &std::path::Path) -> Result<Vec<u8>, ReadErr> {
+    let md = match std::fs::metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(ReadErr::Missing),
+        Err(e) => return Err(ReadErr::Io(e)),
+    };
+    if !md.is_file() {
+        return Err(ReadErr::NotRegular);
+    }
+    if md.len() > WASM_MAX as u64 {
+        return Err(ReadErr::TooBig(md.len()));
+    }
+    std::fs::read(p).map_err(ReadErr::Io)
+}
+
+pub fn check(wasm: &[u8], memory_pages: u64) -> Result<Shape, Vec<String>> {
+    if wasm.is_empty() || wasm.len() > WASM_MAX {
+        return Err(vec![format!("app.wasm is empty or more than {} bytes", WASM_MAX)]);
+    }
+    if let Err(e) = wasmparser::validate(wasm) {
+        return Err(vec![format!("app.wasm is not a WebAssembly module the engine can load: {}", e.message())]);
+    }
+    walk(wasm, memory_pages).map_err(|e| vec![e]).and_then(|(shape, refusals)| {
+        if refusals.is_empty() {
+            Ok(shape)
+        } else {
+            Err(refusals)
+        }
+    })
+}
+
+fn walk(wasm: &[u8], memory_pages: u64) -> Result<(Shape, Vec<String>), String> {
+    let mut r = Reader { b: wasm, p: 8 }; // past \0asm and the version
+    let mut types: Vec<Option<FuncType>> = Vec::new();
+    let mut funcs: Vec<u32> = Vec::new(); // type index per function, imports first
+    let mut exports: Vec<(String, u8, u32)> = Vec::new();
+    let mut refusals = Vec::new();
+    let mut shape = Shape { start_pages: 0, imports: Vec::new(), on_tag: false };
+
+    while r.p < wasm.len() {
+        let id = r.byte()?;
+        let len = r.leb()? as usize;
+        let body = r.bytes(len)?;
+        let mut s = Reader { b: body, p: 0 };
+        match id {
+            1 => {
+                for _ in 0..s.leb()? {
+                    if s.byte()? != 0x60 {
+                        // A GC-proposal type: no host function has one, and
+                        // the rest of the section cannot be walked by this
+                        // reader. Any import naming it fails the signature.
+                        types.push(None);
+                        break;
+                    }
+                    let params = s.vec_valtypes()?;
+                    let results = s.vec_valtypes()?;
+                    types.push(Some(FuncType { params, results }));
+                }
+            }
+            2 => {
+                for _ in 0..s.leb()? {
+                    let module = s.name()?;
+                    let name = s.name()?;
+                    let kind = s.byte()?;
+                    if kind != 0 || module != "tower" {
+                        refusals.push(format!(
+                            "app.wasm imports {}.{}, which is not this host's API (module tower, api {})",
+                            module,
+                            name,
+                            crate::manifest::api_version()
+                        ));
+                        // A non-function import's description cannot be
+                        // skipped without its kind's grammar; the first
+                        // refusal is the one the host says.
+                        if kind != 0 {
+                            return Ok((shape, refusals));
+                        }
+                    }
+                    let ti = s.leb()? as u32;
+                    funcs.push(ti);
+                    if module == "tower" {
+                        let want = HOST_API.iter().find(|(n, _, _)| *n == name);
+                        let got = types.get(ti as usize).cloned().flatten();
+                        match (want, got) {
+                            (None, _) => refusals.push(format!(
+                                "app.wasm imports tower.{}, which is not this host's API (module tower, api {})",
+                                name,
+                                crate::manifest::api_version()
+                            )),
+                            (Some((_, p, res)), Some(ft)) if ft.params == *p && ft.results == *res => {}
+                            (Some((_, p, res)), got) => refusals.push(format!(
+                                "app.wasm imports tower.{} as {}, and the host links it as {}",
+                                name,
+                                got.map(|f| sig(&f.params, &f.results)).unwrap_or_else(|| "a type that is not a function".into()),
+                                sig(p, res)
+                            )),
+                        }
+                        shape.imports.push(name);
+                    }
+                }
+            }
+            3 => {
+                for _ in 0..s.leb()? {
+                    funcs.push(s.leb()? as u32);
+                }
+            }
+            5 => {
+                if s.leb()? > 0 {
+                    let _flags = s.leb()?;
+                    let min = s.leb()?;
+                    shape.start_pages = min;
+                    if min > memory_pages {
+                        refusals.push(format!(
+                            "app.wasm starts with {} pages of memory (64 KiB each), and app.toml allows {}",
+                            min, memory_pages
+                        ));
+                    }
+                }
+            }
+            7 => {
+                for _ in 0..s.leb()? {
+                    let name = s.name()?;
+                    let kind = s.byte()?;
+                    let idx = s.leb()? as u32;
+                    if kind == 0 && (name == "__post_instantiate" || name == "__wasm_call_ctors") {
+                        refusals.push(format!(
+                            "app.wasm exports {}, which the engine would run before the host checks the module; an App starts in app_init",
+                            name
+                        ));
+                    }
+                    exports.push((name, kind, idx));
+                }
+            }
+            8 => refusals.push(
+                "app.wasm has a start function, which would run before the host checks the module; an App starts in app_init"
+                    .into(),
+            ),
+            _ => {}
+        }
+    }
+
+    let type_of = |name: &str| -> Option<Option<FuncType>> {
+        exports
+            .iter()
+            .find(|(n, k, _)| n == name && *k == 0)
+            .map(|(_, _, idx)| funcs.get(*idx as usize).and_then(|t| types.get(*t as usize).cloned().flatten()))
+    };
+    for (name, params) in [("app_init", &[][..]), ("app_tick", &[][..]), ("app_on_tag", &[I32, I32, F64, I32][..])] {
+        match type_of(name) {
+            None if name != "app_on_tag" => refusals.push(format!("app.wasm does not export {}", name)),
+            None => {}
+            Some(Some(ft)) if ft.params == params && ft.results.is_empty() => {
+                if name == "app_on_tag" {
+                    shape.on_tag = true;
+                }
+            }
+            Some(_) => refusals.push(format!(
+                "app.wasm exports {} with a signature this host does not call (it calls {})",
+                name,
+                sig(params, &[])
+            )),
+        }
+    }
+    Ok((shape, refusals))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A module from parts: the smallest wasm the tests below can bend.
+    fn module(sections: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        for (id, body) in sections {
+            m.push(*id);
+            m.push(body.len() as u8);
+            m.extend(body);
+        }
+        m
+    }
+    fn name(s: &str) -> Vec<u8> {
+        let mut v = vec![s.len() as u8];
+        v.extend(s.as_bytes());
+        v
+    }
+
+    /// types: 0 = () -> (), 1 = (i32,i32,i32) -> (); imports as given;
+    /// two functions of type 0 exported as app_init and app_tick; memory
+    /// of `pages`.
+    fn app(imports: &[(&str, &str)], pages: u8, extra: &[(u8, Vec<u8>)]) -> Vec<u8> {
+        let types = vec![2, 0x60, 0, 0, 0x60, 3, I32, I32, I32, 0];
+        let mut imp = vec![imports.len() as u8];
+        for (m, n) in imports {
+            imp.extend(name(m));
+            imp.extend(name(n));
+            imp.extend([0, 1]);
+        }
+        let funcs = vec![2, 0, 0];
+        let mem = vec![1, 0, pages];
+        let mut exp = vec![2];
+        exp.extend(name("app_init"));
+        exp.extend([0, imports.len() as u8]);
+        exp.extend(name("app_tick"));
+        exp.extend([0, imports.len() as u8 + 1]);
+        let code = vec![2, 2, 0, 0x0b, 2, 0, 0x0b];
+        let mut s = vec![(1, types)];
+        if !imports.is_empty() {
+            s.push((2, imp));
+        }
+        s.push((3, funcs));
+        s.push((5, mem));
+        s.push((7, exp));
+        for e in extra {
+            s.push(e.clone());
+        }
+        s.push((10, code));
+        // sections must be in order: a start section (8) goes before code
+        s.sort_by_key(|(id, _)| if *id == 8 { 7 } else { *id });
+        module(&s)
+    }
+
+    #[test]
+    fn a_plain_app_passes() {
+        let s = check(&app(&[("tower", "log")], 2, &[]), 2).expect("passes");
+        assert_eq!(s.start_pages, 2);
+        assert_eq!(s.imports, vec!["log".to_string()]);
+    }
+
+    #[test]
+    fn refuses_what_the_host_refuses() {
+        let e = check(&app(&[("wasi_snapshot_preview1", "fd_write")], 2, &[]), 2).unwrap_err();
+        assert!(e[0].contains("imports wasi_snapshot_preview1.fd_write"), "{:?}", e);
+        let e = check(&app(&[("tower", "open")], 2, &[]), 2).unwrap_err();
+        assert!(e[0].contains("tower.open, which is not this host's API"), "{:?}", e);
+        // tag_get is (i32,i32,i32) -> i32; type 1 has no result
+        let e = check(&app(&[("tower", "tag_get")], 2, &[]), 2).unwrap_err();
+        assert!(e[0].contains("tower.tag_get as (i32, i32, i32) -> ()"), "{:?}", e);
+        let e = check(&app(&[], 3, &[]), 2).unwrap_err();
+        assert!(e[0].contains("starts with 3 pages"), "{:?}", e);
+        let e = check(&app(&[], 2, &[(8, vec![0])]), 2).unwrap_err();
+        assert!(e.iter().any(|m| m.contains("has a start function")), "{:?}", e);
+        let big = vec![0u8; WASM_MAX + 1];
+        let e = check(&big, 2).unwrap_err();
+        assert!(e[0].contains("more than 4194304 bytes"), "{:?}", e);
+        let e = check(b"\0asm\x01\0\0\0\x01", 2).unwrap_err();
+        assert!(e[0].contains("not a WebAssembly module"), "{:?}", e);
+    }
+}

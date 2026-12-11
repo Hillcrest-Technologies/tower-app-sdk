@@ -1,0 +1,10 @@
+# The sample App's manifest, as an App author writes one.
+name = "pump-guard"
+version = "1.0.0"
+api = 1
+memory_pages = 2
+tick_ms = 1000
+reads = ["pump1.>"]
+
+[config]
+limit = 55.0

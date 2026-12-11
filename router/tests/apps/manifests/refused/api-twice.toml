@@ -1,0 +1,5 @@
+# refused: api twice
+name = "a"
+version = "1"
+api = 1
+api = 1

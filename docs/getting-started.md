@@ -1,0 +1,142 @@
+# Getting started
+
+This guide takes you from nothing to an App that runs on your computer under the same host a
+router uses. It takes about fifteen minutes.
+
+## What you need
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| `tower-app` | native | native, `run` uses Docker | native (`tower-app.exe`), `run` uses Docker |
+| C Apps | [wasi-sdk 34](https://github.com/WebAssembly/wasi-sdk/releases) | wasi-sdk 34, or the SDK image | the SDK image |
+| Rust Apps | Rust with `rustup target add wasm32-unknown-unknown` | the same | the same |
+| `tower-app run` | the SDK's host binaries, or Docker | Docker | Docker |
+
+The simplest setup on every system is **Docker with the SDK image**: it holds wasi-sdk, Rust
+with the WebAssembly target, `tower-app` and the router host `run` needs. Everything below
+works the same inside it:
+
+```sh
+docker run --rm -it -v "$PWD:/work" -w /work tower-app-sdk:0.1.0 bash
+```
+
+On Linux, run it as yourself, so that what `tower-app new` and `build` write in your project
+is yours and not root's (`tower-app run` does the same):
+
+```sh
+docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home tower-app-sdk:0.1.0 bash
+```
+
+On macOS and Windows, `tower-app run` uses that image by itself when Docker is installed
+(see [Testing with run](testing.md)).
+
+!!! note "Getting the SDK"
+    The SDK's public releases (the `tower-app` download for each system, the SDK image and
+    these pages) are on their way. Until then Hillcrest gives partners the SDK directly.
+
+### Installing tower-app
+
+`tower-app` is one file with no dependencies. Put it anywhere on your `PATH` and check it:
+
+```sh
+tower-app --version
+```
+
+If you build it from the SDK's source instead, you need Rust and a C compiler (the manifest
+checker is compiled into it), then `cargo build --release` in the SDK's `cli/` directory.
+
+Every `tower-app` command exits with **0** when it is done, **1** when it refused something
+(your manifest or module is not one a router would run), and **2** when it could not do the
+job (no project there, a missing toolchain).
+
+## Your first App in C
+
+```sh
+tower-app new my-app            # a C project in ./my-app
+cd my-app
+tower-app build                 # src/*.c -> build/app.wasm
+tower-app check                 # app.toml and build/app.wasm, as a router reads them
+tower-app run --ticks 5         # five ticks under the router's own host
+```
+
+`new` writes:
+
+```
+my-app/
+  app.toml          the manifest
+  src/main.c        the App: app_init and app_tick
+  include/tower.h   the host API, copied from this SDK
+  README.md
+  .gitignore
+```
+
+The starter publishes how long it has been running and logs a line now and then. `run` shows
+you both:
+
+```
+   0.012s  host     my-app 0.1.0 started
+   0.012s  log      info: started
+   0.013s  publish  app.my-app.uptime_s = 0
+   1.013s  publish  app.my-app.uptime_s = 1
+```
+
+`build` compiles with wasi-sdk's clang (it looks in `/opt/wasi-sdk`; set `WASI_SDK` if yours
+is elsewhere) with no C library and the memory layout the router expects. Then it checks the
+module the way the router will: it refuses anything that imports something other than the
+host API, that has a start function, or that starts with more memory than `app.toml`
+allows.
+
+## Your first App in Rust { #rust }
+
+```sh
+tower-app new my-app --lang rust
+cd my-app
+tower-app build                 # cargo, for wasm32-unknown-unknown -> build/app.wasm
+tower-app run --ticks 5
+```
+
+A Rust project has a `Cargo.toml`, `src/lib.rs`, and the SDK's `tower-app` crate copied into
+`vendor/tower-app/`, so it builds with nothing downloaded. The crate is `no_std` with no
+allocator, and gives you the host API as safe functions:
+
+| C (`tower.h`) | Rust (`tower_app`) |
+|---|---|
+| `tag_get` | `tag_get(name) -> Result<(f64, Quality), Error>` |
+| `tag_subscribe` | `tag_subscribe(pattern) -> Result<Subscription, Error>`; `Subscription::name(len, &mut buf)` |
+| `tag_publish` | `tag_publish(name, value, Quality) -> Result<(), Error>` |
+| `tower_write_use` (api 2) | `write_use(name, value) -> Result<(), Error>` |
+| `write` (api 1) | `write(role, register, value) -> Result<(), Error>` |
+| `log` | `log(Level, text)` |
+| `now_ms` | `now_ms() -> i64` |
+| `config_get` | `config_get(key, &mut buf) -> Result<&str, ConfigError>`; `config_f64(key)`, `config_duration_ms(key)`, `config_switch(key)` |
+
+The numbers (qualities, refusals, log levels) are the same as `tower.h`'s, and the crate's
+own test holds them to it. Your App exports its entry points itself:
+
+```rust
+#![no_std]
+use tower_app::{log, Level};
+
+#[no_mangle]
+pub extern "C" fn app_init() {
+    log(Level::Info, "started");
+}
+
+#[no_mangle]
+pub extern "C" fn app_tick() {}
+```
+
+Keep `[lib] name = "app"` and `crate-type = ["cdylib"]` in `Cargo.toml`: that is the file
+`tower-app build` takes.
+
+## Next steps
+
+- Read values from equipment: add an [`[[equipment]]`](named-io.md) and a read
+  [`[[uses]]`](named-io.md) to app.toml, then read it by the use's name with `tag_get` or
+  `tag_subscribe` ([using them from your code](named-io.md#using-them-from-your-code)). For
+  `tower-app run`, map the use to a tag in your [grants file](testing.md#api-2-mapping-your-uses).
+- Feed your App the values you expect in the field with a
+  [tags file](testing.md).
+- Look at the two [samples](samples.md).
+- When it works, [pack it](packing.md).

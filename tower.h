@@ -1,0 +1,261 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* tower.h - writing a Tower App in C, host API version 1.
+ *
+ * An App is a WebAssembly module that runs under edge-runtime on every
+ * Tower device family, the Gen-1 included, on WAMR's fast interpreter. It
+ * reads and publishes TAGS - the runtime's named values - and never opens a
+ * port, a file or a socket: these functions are everything it can do, and
+ * the host checks every call against the App's app.toml.
+ *
+ * BUILD with wasi-sdk's clang and no libc (agent-c/apps-sdk/build.sh does
+ * this for the samples):
+ *
+ *   clang --target=wasm32-wasip1 -O2 -nostdlib -ffreestanding \
+ *         -Wl,--no-entry -Wl,-z,stack-size=8192 \
+ *         -Wl,--initial-memory=131072 -Wl,--strip-all -o app.wasm app.c
+ *
+ * The module must import nothing but these functions (a WASI import, or
+ * anything else, is refused when the App loads) and export:
+ *
+ *   void app_init(void)                       once, after loading
+ *   void app_tick(void)                       every tick_ms (app.toml)
+ *   void app_on_tag(int handle, int name_len, double v, int q)   optional:
+ *       a tag the App subscribed to has a new value. handle is what
+ *       tag_subscribe returned; the tag's name is in the buffer given to
+ *       tag_subscribe (name_len is its full length, which is more than the
+ *       buffer when it was cut); q is its quality.
+ *
+ * NAMES. At app.toml api 2 an App names what it reads and writes by its
+ * [[uses]] names - "level", "speed_set" - never by a tag: the router maps
+ * each use to a tag or a register of its own equipment, from what Tower
+ * approved for it, and a use it maps to nothing reads as TOWER_E_NONE.
+ * At api 1 (deprecated) a name is the runtime's tag name without "tag.",
+ * "pump1.freq", and an App reads only what its app.toml reads patterns
+ * match. Either way an App publishes only under app.<its name>. - so App
+ * "pump-guard" publishes "app.pump-guard.alarm". Every refusal is a
+ * negative number below.
+ *
+ * YOUR OWN PUBLISHES. tag_get on a name the App may publish answers the
+ * value it last published - it need not be in reads. app_on_tag is never
+ * called for the App's own publishes, even where its reads and a
+ * subscription cover the name.
+ *
+ * BAD BUFFERS. A pointer or a length that reaches outside the App's own
+ * memory is answered with TOWER_E_BAD_ARG (log simply does nothing); it
+ * never ends the App.
+ *
+ * LIMITS. Memory is capped at memory_pages: memory.grow past it returns -1,
+ * and an App that then reads or writes outside its memory traps. An App
+ * that runs longer than its tick budget in one call, or traps, is ended -
+ * only that App - and started again after a growing delay; five ends in
+ * ten minutes park it until the host restarts. A module that starts with
+ * more memory than memory_pages, or has a start function, is refused.
+ * At most 256 publishes and 20 log lines a tick.
+ */
+#ifndef TOWER_APP_H
+#define TOWER_APP_H
+
+#define TOWER_API_VERSION 1
+
+/* Quality of a value. */
+#define TOWER_GOOD   0
+#define TOWER_STALE  1
+#define TOWER_BAD    2
+
+/* Refusals (agent-c/src/runtime/apps.h APP_E_*, the same numbers). */
+#define TOWER_E_NONE        (-1)   /* no value yet, no such config key */
+#define TOWER_E_REFUSED     (-2)   /* outside reads, or outside app.<name>. */
+#define TOWER_E_NOT_NUMBER  (-3)   /* the tag holds a string */
+#define TOWER_E_FULL        (-4)   /* a host limit was reached */
+#define TOWER_E_BAD_ARG     (-5)   /* not a tag name, or a bad buffer */
+#define TOWER_E_RANGE       (-6)   /* a write outside its allowed range */
+#define TOWER_E_TOO_SOON    (-7)   /* a write inside its min_interval_ms */
+
+/* Log levels. */
+#define TOWER_DEBUG  0
+#define TOWER_INFO   1
+#define TOWER_WARN   2
+#define TOWER_ERROR  3
+
+#define TOWER_IMPORT(name) \
+    __attribute__((import_module("tower"), import_name(#name)))
+#define TOWER_EXPORT(name) __attribute__((export_name(#name)))
+
+/* The last value of a tag: its quality, with *out set (NaN for a null), or
+ * a TOWER_E_*. At api 2, name is a [[uses]] name: TOWER_E_NONE when this
+ * router maps it to nothing, TOWER_E_REFUSED for a raw tag or a name the
+ * manifest does not declare. */
+TOWER_IMPORT(tag_get)
+int tag_get(const char *name, int len, double *out);
+
+/* Call app_on_tag for every new value of a tag, or of every tag a pattern
+ * ("pump1.>", "*.freq") matches, with its name written into namebuf. A
+ * handle >= 0, or a TOWER_E_*. At most 32 subscriptions. At api 2, pattern
+ * is a [[uses]] name and app_on_tag is handed that NAME, never the tag; a
+ * use this router maps to nothing gives a handle that never fires. */
+TOWER_IMPORT(tag_subscribe)
+int tag_subscribe(const char *pattern, int len, char *namebuf, int cap);
+
+/* Publish a value with a quality. A NaN or an infinity goes out as null
+ * with quality bad. 0, or a TOWER_E_*. */
+TOWER_IMPORT(tag_publish)
+int tag_publish(const char *name, int len, double v, int quality);
+
+TOWER_IMPORT(log)
+void tower_log(int level, const char *text, int len);
+
+/* Milliseconds on a clock that never steps (not the wall clock). */
+TOWER_IMPORT(now_ms)
+long long now_ms(void);
+
+/* The [config] value of key, as text, into buf: its length (more than cap
+ * when cut, and then not NUL-terminated), or TOWER_E_NONE. At api 2 it is
+ * the value Tower set for this router or fleet, else the [[config]]
+ * default: a number as written, true or false, the text, or a duration in
+ * whole milliseconds. */
+TOWER_IMPORT(config_get)
+int config_get(const char *key, int len, char *buf, int cap);
+
+/* api 1 (deprecated; at api 2 use tower_write_use below): write `value`
+ * to `reg`, a register of the equipment Tower bound `role` to on this
+ * router. The App's app.toml must list it under [[writes]],
+ * with any min, max and min_interval_ms, and the router's grant must give
+ * it - which Tower writes when it installs the App, and may narrow but
+ * never widen what app.toml lists. 0 means the write was SENT to the
+ * Modbus module, which checks the equipment's profile again; its answer is
+ * logged on rt.apps.<name>.write, and is not returned here. A refusal is
+ * TOWER_E_REFUSED (not listed, not granted), TOWER_E_RANGE,
+ * TOWER_E_TOO_SOON, TOWER_E_BAD_ARG (not a number, a bad buffer) or
+ * TOWER_E_FULL (16 writes in this tick). Every write within the tick's 16,
+ * sent or refused, is in that log, and the first refused past them; the
+ * rest of that tick's are only answered. */
+TOWER_IMPORT(write)
+int tower_write(const char *role, int rlen, const char *reg, int reglen,
+                double value);
+
+#define TOWER_WRITE(role, reg, v) \
+    tower_write((role), tower_strlen(role), (reg), tower_strlen(reg), (v))
+
+/* --- small helpers, since an App links no libc ----------------------------
+ */
+
+static inline int tower_strlen(const char *s)
+{
+    int n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+/* api 2: write `value` through the [[uses]] name `use`, one with access =
+ * "write". The same import as api 1's write, with the register empty: the
+ * router finds the register this use maps to on its equipment. 0 means the
+ * write was SENT, as above; a refusal is TOWER_E_RANGE (outside the use's
+ * range or this router's narrower one), TOWER_E_TOO_SOON (inside its
+ * min_interval_ms), TOWER_E_REFUSED (a read use, a name the manifest does
+ * not declare, or a use this router maps to nothing) or TOWER_E_BAD_ARG
+ * (api 1's role and register, at api 2). The write log holds them as
+ * above: every write within the tick's 16, and the first one past them. */
+static inline int tower_write_use(const char *use, double value)
+{
+    return tower_write(use, tower_strlen(use), (const char *)0, 0, value);
+}
+
+#define TAG_GET(name, out)       tag_get((name), tower_strlen(name), (out))
+#define TAG_PUBLISH(name, v, q)  tag_publish((name), tower_strlen(name), (v), (q))
+#define TOWER_LOG(level, text)   tower_log((level), (text), tower_strlen(text))
+
+/* A decimal number at s: digits, one '.', a leading '-'. NaN when s is not
+ * one. It reads NO exponent, so "1e-05" is NaN: new code reads a setting
+ * with tower_strtod below. Kept as it is because the committed pump-guard
+ * 1.0.0 packages carry the module built with it, byte for byte (MR !583
+ * review #1). */
+static inline double tower_atof(const char *s, int len)
+{
+    double v = 0.0, scale = 1.0;
+    int i = 0, neg = 0, dot = 0, digits = 0;
+    if (i < len && s[i] == '-') {
+        neg = 1;
+        i++;
+    }
+    for (; i < len; i++) {
+        char c = s[i];
+        if (c == '.' && !dot) {
+            dot = 1;
+            continue;
+        }
+        if (c < '0' || c > '9')
+            return __builtin_nan("");
+        digits++;
+        if (dot) {
+            scale /= 10.0;
+            v += (c - '0') * scale;
+        } else {
+            v = v * 10.0 + (c - '0');
+        }
+    }
+    if (!digits)
+        return __builtin_nan("");
+    return neg ? -v : v;
+}
+
+/* A number at s as config_get hands one over: digits, one '.', a leading
+ * '-', and an exponent, e or E with an optional sign and its digits -
+ * Tower writes a number setting such as 0.00001 as "1e-05" (MR !583
+ * review #1). NaN when s is not one. Close, not exact: each digit and the
+ * power of ten are rounded as they are taken, so the result can differ
+ * from strtod's by a few units in the last place - up to 3 measured for a
+ * setting of up to 6 significant digits, up to 12 for a long or very large
+ * one (MR !583 round 2). Never compare a setting for equality; past 1e308
+ * it is infinity, below 1e-308 0. */
+static inline double tower_strtod(const char *s, int len)
+{
+    double v = 0.0, scale = 1.0, p = 1.0;
+    int i = 0, neg = 0, dot = 0, digits = 0, e = 0, eneg = 0, edigits = 0;
+    if (i < len && s[i] == '-') {
+        neg = 1;
+        i++;
+    }
+    for (; i < len; i++) {
+        char c = s[i];
+        if (c == '.' && !dot) {
+            dot = 1;
+            continue;
+        }
+        if ((c == 'e' || c == 'E') && digits)
+            break;
+        if (c < '0' || c > '9')
+            return __builtin_nan("");
+        digits++;
+        if (dot) {
+            scale /= 10.0;
+            v += (c - '0') * scale;
+        } else {
+            v = v * 10.0 + (c - '0');
+        }
+    }
+    if (!digits)
+        return __builtin_nan("");
+    if (i < len) {
+        i++;                                    /* the e */
+        if (i < len && (s[i] == '-' || s[i] == '+'))
+            eneg = s[i++] == '-';
+        for (; i < len; i++) {
+            if (s[i] < '0' || s[i] > '9')
+                return __builtin_nan("");
+            edigits++;
+            if (e < 400)                        /* past it: 0 or infinity */
+                e = e * 10 + (s[i] - '0');
+        }
+        if (!edigits)
+            return __builtin_nan("");
+        if (e > 400)
+            e = 400;
+        while (e--)
+            p *= 10.0;
+        v = eneg ? v / p : v * p;
+    }
+    return neg ? -v : v;
+}
+
+#endif /* TOWER_APP_H */

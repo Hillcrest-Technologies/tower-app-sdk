@@ -1,0 +1,6 @@
+# refused: unknown section [network]
+name = "a"
+version = "1"
+api = 1
+[network]
+host = "x"

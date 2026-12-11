@@ -1,0 +1,9 @@
+# refused: min 50 is above its max 40
+name = "a"
+version = "1"
+api = 1
+[[writes]]
+role = "drive"
+register = "VSD.F"
+min = 50
+max = 40

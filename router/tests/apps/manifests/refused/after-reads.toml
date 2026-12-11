@@ -1,0 +1,5 @@
+# refused: after reads
+name = "a"
+version = "1"
+api = 1
+reads = ["pump1.>"] memory_pages = 1

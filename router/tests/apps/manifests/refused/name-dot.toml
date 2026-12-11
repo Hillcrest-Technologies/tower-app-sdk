@@ -1,0 +1,4 @@
+# refused: name a.b
+name = "a.b"
+version = "1"
+api = 1

@@ -1,0 +1,30 @@
+[package]
+name = "{{name}}"
+# app.toml's version is the App's; this one is cargo's and stays put.
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# Always "app": tower-app build takes target/wasm32-unknown-unknown/release/app.wasm.
+name = "app"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+# The SDK's crate, copied in by `tower-app new` so the project builds with
+# nothing fetched - the same tower-app version the command line was.
+tower-app = { path = "vendor/tower-app" }
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+# Its own workspace root, whatever directory it was made in.
+[workspace]
