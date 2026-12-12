@@ -2,9 +2,10 @@
 //!
 //! A PROJECT is a directory with app.toml beside its source: a C one has
 //! src/*.c (and include/, which `new` puts tower.h in), a Rust one has
-//! Cargo.toml (a cdylib whose lib is named "app") and vendor/tower-app/.
-//! `build` writes build/app.wasm; `pack` writes dist/. Which language is
-//! decided by Cargo.toml being there.
+//! Cargo.toml (a cdylib whose lib is named "app") and vendor/tower-app/, a
+//! Python one has app.py (and licenses/). `build` writes build/app.wasm;
+//! `pack` writes dist/. Which language is decided by Cargo.toml being
+//! there, then app.py.
 use crate::{could_not, manifest, module, refused, Fail};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -16,6 +17,17 @@ use std::process::Command;
 pub enum Lang {
     C,
     Rust,
+    Python,
+}
+
+impl Lang {
+    pub fn name(self) -> &'static str {
+        match self {
+            Lang::C => "C",
+            Lang::Rust => "Rust",
+            Lang::Python => "Python",
+        }
+    }
 }
 
 /// The SDK this binary carries, byte for byte.
@@ -36,6 +48,19 @@ const CRATE_LIB: &str = include_str!("../../rust/src/lib.rs");
 /// (MR !582 review #3).
 const LICENSE: &str = include_str!("../../LICENSE");
 const NOTICE: &str = include_str!("../../NOTICE");
+const PY_APP_TOML: &str = include_str!("../../templates/python/app.toml");
+const PY_MAIN: &str = include_str!("../../templates/python/app.py");
+const PY_README: &str = include_str!("../../templates/python/README.md");
+const PY_GITIGNORE: &str = include_str!("../../templates/python/gitignore");
+/// What every Python App's app.wasm carries besides the author's code, and
+/// so what a new Python project carries beside it: MicroPython and
+/// wasi-libc are MIT (musl's notice with wasi-libc's), and the SDK's glue
+/// (python/tower_py.c) is the SDK's Apache-2.0.
+const PY_LICENSES: &[(&str, &str)] = &[
+    ("licenses/micropython.txt", include_str!("../../python/licenses/micropython.txt")),
+    ("licenses/wasi-libc.txt", include_str!("../../python/licenses/wasi-libc.txt")),
+    ("licenses/musl.txt", include_str!("../../python/licenses/musl.txt")),
+];
 
 /// The C build, word for word agent-c/apps-sdk/build.sh's FLAGS (without
 /// its -I, which is the project's here): no libc, no WASI, an 8 KiB stack
@@ -67,6 +92,35 @@ pub const RUST_LINK_ARGS: &[&str] = &[
 
 pub const RUST_TARGET: &str = "wasm32-unknown-unknown";
 
+/// A Python App's link (python/build.sh made the library): no start files,
+/// so the module has no _start or _initialize and tower_py.c's app_init
+/// runs the constructors itself; a 64 KiB stack, tower_py.c's
+/// TOWER_PY_STACK; libsetjmp, whose __wasm_longjmp is MicroPython's raise.
+/// The two --exports are what pulls tower_py.o out of the archive: nothing
+/// in the generated file refers to it, so without them the linker leaves
+/// it out and the module exports nothing.
+/// No --allow-undefined: a symbol nothing defines fails the link instead of
+/// becoming an import the router refuses. The memory flags are added per
+/// App (py_memory).
+pub const PY_LINK_FLAGS: &[&str] = &[
+    "--target=wasm32-wasip1",
+    "-O2",
+    "-nostartfiles",
+    "-Wl,--no-entry",
+    "-Wl,-z,stack-size=65536",
+    "-Wl,--export=app_init",
+    "-Wl,--export=app_tick",
+    "-Wl,--compress-relocations",
+    "-Wl,--strip-all",
+];
+
+/// The pages a Python App's module needs besides its heap and app.py's
+/// bytecode: the stack and the interpreter's own data. The heap is the rest
+/// of memory_pages less the bytecode (py_heap).
+pub const PY_OVERHEAD_PAGES: i32 = 2;
+/// The smallest heap worth starting MicroPython with.
+pub const PY_MIN_HEAP: i64 = 64 * 1024;
+
 fn io(what: &str, p: &Path, e: std::io::Error) -> Fail {
     could_not(format!("cannot {} {}: {}", what, p.display(), e))
 }
@@ -78,7 +132,13 @@ pub fn lang_of(dir: &Path) -> Result<Lang, Fail> {
             dir.display()
         )));
     }
-    Ok(if dir.join("Cargo.toml").is_file() { Lang::Rust } else { Lang::C })
+    Ok(if dir.join("Cargo.toml").is_file() {
+        Lang::Rust
+    } else if dir.join("app.py").is_file() {
+        Lang::Python
+    } else {
+        Lang::C
+    })
 }
 
 /// app.toml, by the router's parser.
@@ -111,7 +171,8 @@ pub fn new(name: &str, lang: Lang, dir: &Path) -> Result<(), Fail> {
         return Err(could_not(format!("{} is there already and not empty", dir.display())));
     }
     let fill = |t: &str| t.replace("{{name}}", name);
-    let mut files: Vec<(&str, String)> = vec![("app.toml", fill(APP_TOML))];
+    let mut files: Vec<(&str, String)> =
+        vec![("app.toml", fill(if lang == Lang::Python { PY_APP_TOML } else { APP_TOML }))];
     match lang {
         Lang::C => {
             files.push(("src/main.c", fill(C_MAIN)));
@@ -136,6 +197,16 @@ pub fn new(name: &str, lang: Lang, dir: &Path) -> Result<(), Fail> {
             files.push(("README.md", fill(RS_README)));
             files.push((".gitignore", RS_GITIGNORE.to_string()));
         }
+        Lang::Python => {
+            files.push(("app.py", fill(PY_MAIN)));
+            for (rel, text) in PY_LICENSES {
+                files.push((rel, text.to_string()));
+            }
+            files.push(("licenses/LICENSE", LICENSE.to_string()));
+            files.push(("licenses/NOTICE", NOTICE.to_string()));
+            files.push(("README.md", fill(PY_README)));
+            files.push((".gitignore", PY_GITIGNORE.to_string()));
+        }
     }
     for (rel, body) in &files {
         let p = dir.join(rel);
@@ -151,7 +222,7 @@ pub fn new(name: &str, lang: Lang, dir: &Path) -> Result<(), Fail> {
     println!(
         "made {} ({}) in {}\n  next: cd {} && tower-app build && tower-app check",
         m.name,
-        if lang == Lang::C { "C" } else { "Rust" },
+        lang.name(),
         dir.display(),
         dir.display()
     );
@@ -273,6 +344,117 @@ fn build_rust(dir: &Path, out: &Path) -> Result<(), Fail> {
     Ok(())
 }
 
+/// Where python/build.sh's output is: TOWER_PY, or the SDK image's.
+pub fn tower_py() -> PathBuf {
+    std::env::var_os("TOWER_PY").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/opt/tower-py"))
+}
+
+/// The bytecode's share of memory: its length rounded up to 4 KiB, which
+/// keeps the heap aligned and is easy to say in build.sh's shell too.
+pub fn py_mpy_share(mpy_len: usize) -> i64 {
+    (mpy_len as i64 + 4095) / 4096 * 4096
+}
+
+/// The heap a Python App gets from memory_pages and its bytecode, or why it
+/// gets none. app.py's bytecode is linked into the module's data beside the
+/// heap, so it comes out of the heap: before the review of !751 (Codex 4368)
+/// the heap was memory_pages less two pages whatever the bytecode, and an
+/// app.mpy past the one page's room failed to link at every memory_pages,
+/// with a message telling the author to raise it. BOUNDARY: the
+/// interpreter's own data and bss still share the one page with nothing
+/// else; libtowerpy growing past it fails every Python link, the SDK's to
+/// fix and not the App's.
+pub fn py_heap(memory_pages: i32, mpy_len: usize) -> Result<i64, String> {
+    let heap = (memory_pages as i64 - PY_OVERHEAD_PAGES as i64) * 65536 - py_mpy_share(mpy_len);
+    if heap < PY_MIN_HEAP {
+        return Err(format!(
+            "memory_pages {} leaves Python no heap: a Python App needs {} pages for its stack and interpreter, its bytecode ({} KiB of bytecode from app.py) and at least 64 KiB of heap - raise memory_pages",
+            memory_pages,
+            PY_OVERHEAD_PAGES,
+            py_mpy_share(mpy_len) / 1024
+        ));
+    }
+    Ok(heap)
+}
+
+/// The C file that makes a Python App of the library: app.py as mpy-cross
+/// compiled it, and the heap (python/tower_py.c names both).
+pub fn py_glue(mpy: &[u8], heap: i64) -> String {
+    let mut out = String::with_capacity(mpy.len() * 4 + 256);
+    out.push_str("/* Written by tower-app build: app.py, compiled by mpy-cross, and the\n * heap memory_pages leaves. */\n");
+    out.push_str("const unsigned char tower_app_mpy[] = {");
+    for (i, b) in mpy.iter().enumerate() {
+        if i % 16 == 0 {
+            out.push_str("\n   ");
+        }
+        out.push_str(&format!(" {},", b));
+    }
+    out.push_str(&format!(
+        "\n}};\nconst unsigned long tower_app_mpy_len = {};\nunsigned char tower_heap[{}] __attribute__((aligned(16)));\nconst unsigned long tower_heap_len = {};\n",
+        mpy.len(),
+        heap,
+        heap
+    ));
+    out
+}
+
+fn build_python(dir: &Path, out: &Path, memory_pages: i32) -> Result<(), Fail> {
+    let wasi = wasi_sdk();
+    let clang = wasi.join("bin").join(format!("clang{}", std::env::consts::EXE_SUFFIX));
+    let py = tower_py();
+    let lib = py.join("lib").join("libtowerpy.a");
+    let mpy_cross = py.join("bin").join(format!("mpy-cross{}", std::env::consts::EXE_SUFFIX));
+    if !clang.is_file() {
+        return Err(could_not(format!(
+            "no wasi-sdk at {} (set WASI_SDK): a Python App is linked with wasi-sdk's clang - or build it in the SDK's image",
+            wasi.display()
+        )));
+    }
+    if !lib.is_file() || !mpy_cross.is_file() {
+        return Err(could_not(format!(
+            "no Tower MicroPython at {} (set TOWER_PY): build it in the SDK's image, which has it, or make one with the SDK's python/build.sh",
+            py.display()
+        )));
+    }
+    let sdk = dir.join("build").join(".sdk");
+    fs::create_dir_all(&sdk).map_err(|e| io("make", &sdk, e))?;
+    let mpy = sdk.join("app.mpy");
+    let _ = fs::remove_file(&mpy);
+    // -s app.py: the name a traceback gives, whatever the path was.
+    let st = Command::new(&mpy_cross)
+        .current_dir(dir)
+        .args(["-s", "app.py", "-o"])
+        .arg(&mpy)
+        .arg("app.py")
+        .status()
+        .map_err(|e| could_not(format!("cannot run {}: {}", mpy_cross.display(), e)))?;
+    if !st.success() {
+        return Err(refused("app.py does not compile (mpy-cross's message is above)"));
+    }
+    let bytes = fs::read(&mpy).map_err(|e| io("read", &mpy, e))?;
+    let heap = py_heap(memory_pages, bytes.len()).map_err(refused)?;
+    let glue = sdk.join("app_py.c");
+    fs::write(&glue, py_glue(&bytes, heap)).map_err(|e| io("write", &glue, e))?;
+    let pages_bytes = memory_pages as i64 * 65536;
+    let st = Command::new(&clang)
+        .args(PY_LINK_FLAGS)
+        .arg(format!("-Wl,--initial-memory={}", pages_bytes))
+        .arg(format!("-Wl,--max-memory={}", pages_bytes.max(4194304)))
+        .arg("-o")
+        .arg(out)
+        .arg(&glue)
+        .arg(&lib)
+        .arg("-lsetjmp")
+        .status()
+        .map_err(|e| could_not(format!("cannot run {}: {}", clang.display(), e)))?;
+    if !st.success() {
+        return Err(refused(
+            "the Python link failed (clang's message is above); the heap is sized to what app.py's bytecode leaves, so this is the SDK's to fix, not app.py's - report it with that message",
+        ));
+    }
+    Ok(())
+}
+
 /// build/app.wasm from the source, held to the host's checks against
 /// app.toml. Returns its path and bytes. A module the host would refuse is
 /// removed, so nothing can pack it.
@@ -286,6 +468,7 @@ pub fn build(dir: &Path) -> Result<(PathBuf, Vec<u8>), Fail> {
     match lang {
         Lang::C => build_c(dir, &out)?,
         Lang::Rust => build_rust(dir, &out)?,
+        Lang::Python => build_python(dir, &out, m.memory_pages)?,
     }
     let bytes = fs::read(&out).map_err(|e| io("read", &out, e))?;
     match module::check(&bytes, m.memory_pages as u64) {
@@ -298,6 +481,9 @@ pub fn build(dir: &Path) -> Result<(PathBuf, Vec<u8>), Fail> {
                 m.memory_pages,
                 if shape.imports.is_empty() { "nothing".to_string() } else { format!("tower.{{{}}}", shape.imports.join(", ")) }
             );
+            if module::uses_exceptions(&bytes) {
+                println!("{}", module::EXCEPTIONS_NOTE);
+            }
             Ok((out, bytes))
         }
         Err(why) => {
@@ -340,7 +526,12 @@ pub fn check(dir: &Path) -> Result<(), Fail> {
     let wasm = dir.join("build").join("app.wasm");
     match module::read(&wasm) {
         Ok(b) => match module::check(&b, m.memory_pages as u64) {
-            Ok(s) => println!("build/app.wasm: {} of {} pages at start - the router takes it", s.start_pages, m.memory_pages),
+            Ok(s) => {
+                println!("build/app.wasm: {} of {} pages at start - the router takes it", s.start_pages, m.memory_pages);
+                if module::uses_exceptions(&b) {
+                    println!("{}", module::EXCEPTIONS_NOTE);
+                }
+            }
             Err(why) => return Err(refused(format!("the router would refuse build/app.wasm:\n  {}", why.join("\n  ")))),
         },
         // Only a module that is not there is "not built": one that cannot
@@ -523,6 +714,36 @@ mod tests {
         let body = &sh[start..start + sh[start..].find('"').unwrap()];
         let words: Vec<&str> = body.split_whitespace().filter(|w| !w.starts_with("-I")).collect();
         assert_eq!(words, C_FLAGS);
+    }
+
+    /// The Python link is build.sh's, word for word, so the committed
+    /// Python sample is what `tower-app build` makes.
+    #[test]
+    fn py_flags_are_build_sh_s() {
+        let sh = include_str!("../../build.sh");
+        let start = sh.find("\nPY_FLAGS=\"").expect("build.sh has PY_FLAGS=\"") + 11;
+        let body = &sh[start..start + sh[start..].find('"').unwrap()];
+        assert_eq!(body.split_whitespace().collect::<Vec<_>>(), PY_LINK_FLAGS);
+    }
+
+    #[test]
+    fn a_python_heap_is_memory_pages_less_two() {
+        assert_eq!(py_heap(8, 0), Ok(6 * 65536));
+        assert_eq!(py_heap(8, 1), Ok(6 * 65536 - 4096));
+        assert_eq!(py_heap(8, 4096), Ok(6 * 65536 - 4096));
+        assert_eq!(py_heap(8, 4097), Ok(6 * 65536 - 8192));
+        assert_eq!(py_heap(3, 0), Ok(65536));
+        let e = py_heap(2, 0).unwrap_err();
+        assert!(e.contains("memory_pages 2 leaves Python no heap"), "{}", e);
+        let e = py_heap(3, 1).unwrap_err();
+        assert!(e.contains("memory_pages 3 leaves Python no heap") && e.contains("4 KiB of bytecode"), "{}", e);
+    }
+
+    #[test]
+    fn the_glue_holds_the_bytes_and_the_heap() {
+        let g = py_glue(&[77, 6, 0], 131072);
+        assert!(g.contains(" 77, 6, 0,") && g.contains("tower_app_mpy_len = 3;"), "{}", g);
+        assert!(g.contains("tower_heap[131072]") && g.contains("tower_heap_len = 131072;"), "{}", g);
     }
 
     /// The Rust App's link limits are the C App's.

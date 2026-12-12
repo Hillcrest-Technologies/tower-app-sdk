@@ -8,7 +8,7 @@ says what happens when your App reaches one.
 |---|---|---|
 | Memory | `memory_pages` times 64 KiB, at most 64 pages (4 MiB) | `memory.grow` returns -1; an access past it traps and ends the App |
 | Memory at the start | the module's initial memory may not exceed `memory_pages` | the module is refused at load |
-| Stack | 8 KiB in the SDK's builds | deeper recursion traps and ends the App |
+| Stack | 8 KiB in the SDK's C and Rust builds, 64 KiB in a Python App; and the router's own engine stack - 16 KiB, or 256 KiB for a Python App, which is about 60 function calls nested inside `tick()` | deeper recursion traps and ends the App ([Python Apps](python.md#how-deep-calls-may-nest)) |
 | Time per call | a call to `app_init`, `app_tick` or `app_on_tag` must finish well within its tick; the router allows about `tick_ms` + 2 seconds | the App is ended and started again |
 | Publishes | 256 per tick | `tag_publish` returns `TOWER_E_FULL` |
 | Distinct names published | 256 | the 257th name returns `TOWER_E_FULL` |

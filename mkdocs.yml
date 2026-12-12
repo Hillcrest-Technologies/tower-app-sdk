@@ -53,6 +53,7 @@ nav:
   - Getting started: getting-started.md
   - Writing an App:
       - Host API reference: host-api.md
+      - Python Apps: python.md
       - app.toml reference: manifest.md
       - Equipment and named values: named-io.md
       - Settings: settings.md

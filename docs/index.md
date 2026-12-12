@@ -7,7 +7,7 @@ next to the equipment. It reads live values, makes decisions, publishes results 
 the site allows it, writes setpoints back to the equipment.
 
 These pages are for partners who build Apps. You don't need to know anything about Tower or
-the routers to start: if you can write a little C or Rust, the
+the routers to start: if you can write a little C, Rust or Python, the
 [getting started guide](getting-started.md) takes you from nothing to a running App on your
 own computer.
 
@@ -15,7 +15,7 @@ own computer.
 
 An App is two files:
 
-- **`app.wasm`**, a WebAssembly module built from your C or Rust source. One build runs on
+- **`app.wasm`**, a WebAssembly module built from your C, Rust or Python source. One build runs on
   every router family Tower manages, whatever the processor.
 - **`app.toml`**, its manifest: the App's name and version, how often it runs, which values
   it may read, and which writes it may ever ask for. See the [app.toml reference](manifest.md).
@@ -79,4 +79,5 @@ first line. The App you write is yours.
 - [Host API reference](host-api.md): the seven functions, their answers and their limits.
 - [app.toml reference](manifest.md): every key the manifest takes today.
 - [Testing with run](testing.md): feed your App recorded or made-up values.
-- [Samples](samples.md): two complete Apps, explained.
+- [Python Apps](python.md): the `tower` module, exceptions and memory.
+- [Samples](samples.md): three complete Apps, explained.

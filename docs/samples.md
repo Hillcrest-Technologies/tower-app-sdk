@@ -1,7 +1,8 @@
 # Samples
 
-The SDK carries two complete Apps in `examples/`. Each is short enough to read in a few
-minutes, and each shows the habits a field App needs.
+The SDK carries three complete Apps in `examples/`: two in C, and the second of them again
+in Python. Each is short enough to read in a few minutes, and each shows the habits a field
+App needs.
 
 ## pump-guard
 
@@ -135,3 +136,24 @@ The levels 89 and 11 sit inside the deadbands, so each alarm turns on once and o
   app.tank-alarm.high  0, 1, 0
   app.tank-alarm.low   0, 1, 0
 ```
+
+## tank-alarm-py { #tank-alarm-py }
+
+`examples/tank-alarm-py/` is tank-alarm in Python: the same `[[uses]]`, the same three
+settings and the same alarms, with the same deadband. It is a `tower-app` project, so
+`tower-app build`, `run` and `pack` work in its folder. Its committed `tank-alarm-py.wasm` is
+what `build` makes there.
+
+The parts that differ from C are the reading and the settings:
+
+```python
+reading = tower.tag_read("level")
+if not settings_ok or reading is None or reading[0] is None or reading[1] != tower.GOOD:
+    publish(0, 0, tower.BAD)
+    return
+```
+
+`tag_read` returns `None` until the router maps `level` to a tag. Otherwise it returns the
+value and its quality, so a stale reading is judged as stale. A setting that is there but is
+not a number reads as `None`, and the App refuses to judge the tank, just as the C sample
+does.

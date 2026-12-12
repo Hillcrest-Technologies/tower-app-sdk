@@ -10,7 +10,8 @@ manifest rules cannot drift from what a router runs.
 | `cli/` | `tower-app`, the command line (below) |
 | `templates/` | the starters `tower-app new` writes, embedded in the binary |
 | `examples/` | `pump_guard.c` (the first sample) and `tank-alarm/` (a project: thresholds from `[config]`), each with its committed module |
-| `docker/` | the SDK's image: wasi-sdk 34, Rust with the wasm32 target, `tower-app`, and the router's bus and App host built for Linux |
+| `python/` | what a Python App is linked from: `build.sh` builds MicroPython 1.26.1 (pinned by digest) for wasm32 with `tower_py.c`, the `tower` module, and `mpy-cross`; `licenses/` is what every Python App carries |
+| `docker/` | the SDK's image: wasi-sdk 34, Rust with the wasm32 target, the SDK's MicroPython (`/opt/tower-py`), `tower-app`, and the router's bus and App host built for Linux |
 | `LICENSE`, `NOTICE` | the SDK is licensed under the Apache License 2.0, Copyright 2026 Hillcrest. The files `tower-app new` copies into a project (`tower.h`, the `tower-app` crate) say so in their first line; a partner's own source is theirs |
 | `build.sh` | builds every committed module - the samples and `../tests/apps/` - with wasi-sdk 34, or `--check`s them |
 
@@ -27,7 +28,7 @@ file here that partners should have needs a line there; a change made on GitHub 
 
 ## tower-app
 
-    tower-app new <name> [--lang c|rust] [--dir PATH]
+    tower-app new <name> [--lang c|rust|python] [--dir PATH]
     tower-app build [DIR]     app.wasm into DIR/build/
     tower-app check [DIR]     app.toml, and build/app.wasm when it is there
     tower-app pack  [DIR]     DIR/dist/<name>-<version>.tar.gz to submit
@@ -55,7 +56,11 @@ Exit codes: 0 done, 1 refused, 2 could not.
   to routers, an api-2 App in the field runs on its defaults and reads no use.
 - **build** compiles a C App with wasi-sdk's clang and exactly `build.sh`'s flags (a unit
   test holds the two equal), or a Rust App with cargo for `wasm32-unknown-unknown` with the
-  same stack and memory limits. Then it refuses what the router's loader would: an import
+  same stack and memory limits, or a Python App by running `mpy-cross` on `app.py` and
+  linking the bytecode with `TOWER_PY`'s `libtowerpy.a` and a heap of `memory_pages` less
+  two pages and the bytecode (`build.sh`'s `PY_FLAGS`, which a unit test holds equal). A module that uses
+  exception handling, as every Python App's does, needs edge-runtime 1.1~beta.2, and
+  `build` and `check` say so. Then it refuses what the router's loader would: an import
   that is not one of module `tower`'s seven with its signature, a start function, an
   export the engine runs at instantiation, more memory at the start than `memory_pages`,
   no `app_init`/`app_tick`. Those checks are a copy of `mod_apps.c`'s (WAMR cannot be
@@ -78,7 +83,7 @@ Exit codes: 0 done, 1 refused, 2 could not.
   `[[app]]` sections in runtime.conf's format (`run/grants.conf` by default); `[config]`
   values are app.toml's. Where the host cannot run (macOS, Windows, or Linux without
   the binaries) it runs inside the SDK's image, `tower-app-sdk:<version>`, which is built
-  once with `docker build -t tower-app-sdk:0.1.0 -f agent-c/apps-sdk/docker/Dockerfile .`
+  once with `docker build -t tower-app-sdk:0.2.0 -f agent-c/apps-sdk/docker/Dockerfile .`
   from the repository's root and published nowhere yet.
 
   A tags file for tank-alarm, and a grants file for an App that writes:
@@ -98,4 +103,6 @@ parser builds there unedited (`cli/build.rs` says how), and `run` goes through D
 The tests that build Apps from source need wasi-sdk (`WASI_SDK`, default `/opt/wasi-sdk`)
 and `rustup target add wasm32-unknown-unknown`, and the `run` tests the host binaries
 (`TOWER_RUNTIME_DIR`, default `agent-c/dist`); without one they skip, unless
-`TOWER_APP_TEST_REQUIRE=c,rust,run` says it must be there.
+`TOWER_APP_TEST_REQUIRE=c,rust,run` says it must be there. The Python tests need wasi-sdk and
+the SDK's MicroPython (`TOWER_PY`, `python/build.sh`'s output) and skip without them unless
+the list names `python`.

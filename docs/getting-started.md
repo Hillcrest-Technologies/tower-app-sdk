@@ -10,14 +10,16 @@ router uses. It takes about fifteen minutes.
 | `tower-app` | native | native, `run` uses Docker | native (`tower-app.exe`), `run` uses Docker |
 | C Apps | [wasi-sdk 34](https://github.com/WebAssembly/wasi-sdk/releases) | wasi-sdk 34, or the SDK image | the SDK image |
 | Rust Apps | Rust with `rustup target add wasm32-unknown-unknown` | the same | the same |
+| Python Apps | wasi-sdk 34 and the SDK's MicroPython, or the SDK image | the SDK image | the SDK image |
 | `tower-app run` | the SDK's host binaries, or Docker | Docker | Docker |
 
 The simplest setup on every system is **Docker with the SDK image**: it holds wasi-sdk, Rust
-with the WebAssembly target, `tower-app` and the router host `run` needs. Everything below
+with the WebAssembly target, the SDK's MicroPython for Python Apps, `tower-app` and the
+router host `run` needs. Everything below
 works the same inside it:
 
 ```sh
-docker run --rm -it -v "$PWD:/work" -w /work tower-app-sdk:0.1.0 bash
+docker run --rm -it -v "$PWD:/work" -w /work tower-app-sdk:0.2.0 bash
 ```
 
 On Linux, run it as yourself, so that what `tower-app new` and `build` write in your project
@@ -25,7 +27,7 @@ is yours and not root's (`tower-app run` does the same):
 
 ```sh
 docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home tower-app-sdk:0.1.0 bash
+  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home tower-app-sdk:0.2.0 bash
 ```
 
 On macOS and Windows, `tower-app run` uses that image by itself when Docker is installed
@@ -130,6 +132,34 @@ pub extern "C" fn app_tick() {}
 Keep `[lib] name = "app"` and `crate-type = ["cdylib"]` in `Cargo.toml`: that is the file
 `tower-app build` takes.
 
+## Your first App in Python { #python }
+
+```sh
+tower-app new my-app --lang python
+cd my-app
+tower-app build                 # app.py -> build/app.wasm, with MicroPython inside
+tower-app run --ticks 5
+```
+
+A Python project is `app.toml`, `app.py`, a `README.md` and `licenses/` (the notices of what
+every Python App's module holds). `app.py`'s top level runs once when the App starts, and
+`tick()` runs every `tick_ms`:
+
+```python
+import tower
+
+tower.log("started")
+
+
+def tick():
+    tower.tag_publish("app.my-app.uptime_s", tower.now_ms() / 1000)
+```
+
+The `tower` module is the host API in Python, and a refused call raises an exception rather
+than returning a number. A Python App runs on routers with edge-runtime 1.1~beta.2 or newer.
+Its module is about 200 KiB, because it carries the interpreter. [Python Apps](python.md)
+covers the module, what happens to an exception, and how memory works.
+
 ## Next steps
 
 - Read values from equipment: add an [`[[equipment]]`](named-io.md) and a read
@@ -138,5 +168,5 @@ Keep `[lib] name = "app"` and `crate-type = ["cdylib"]` in `Cargo.toml`: that is
   `tower-app run`, map the use to a tag in your [grants file](testing.md#api-2-mapping-your-uses).
 - Feed your App the values you expect in the field with a
   [tags file](testing.md).
-- Look at the two [samples](samples.md).
+- Look at the [samples](samples.md): two in C, and one of them again in Python.
 - When it works, [pack it](packing.md).

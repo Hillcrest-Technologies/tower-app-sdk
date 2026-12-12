@@ -1,0 +1,38 @@
+# {{name}}'s manifest: what this App is and everything it may touch. The
+# router holds every call the App makes to it. `tower-app check` reads it
+# with the router's own parser.
+name = "{{name}}"
+version = "0.1.0"
+api = 2
+description = "A new Tower App in Python."
+# 64 KiB pages, all of them the App's from the start: 64 KiB of stack, the
+# interpreter's own data, app.py's bytecode, and the rest is Python's heap.
+# 8 is a heap of 384 KiB less the bytecode.
+memory_pages = 8
+tick_ms = 1000
+
+# What the App works with, named by meaning: Tower maps each [[uses]] name to
+# the equipment's own tag when an administrator approves the App. This
+# starter reads nothing, so it has none. For example:
+#
+#   [[equipment]]
+#   key = "drive"
+#   label = "The pump's drive"
+#
+#   [[uses]]
+#   name = "motor_freq"
+#   label = "Motor frequency"
+#   equipment = "drive"
+#   access = "read"
+#   unit = "Hz"
+
+# A setting Tower draws in its form; the App reads it with
+# tower.config_get. A duration reaches the App in whole milliseconds.
+[[config]]
+key = "log_every"
+label = "Log a line every"
+type = "duration"
+min = "1s"
+max = "24h"
+default = "60s"
+scope = "router"

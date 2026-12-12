@@ -1,6 +1,6 @@
 //! tower-app: make, build, check and pack a Tower App.
 //!
-//!   tower-app new <name> [--lang c|rust] [--dir PATH]
+//!   tower-app new <name> [--lang c|rust|python] [--dir PATH]
 //!   tower-app build [DIR]
 //!   tower-app check [DIR]
 //!   tower-app pack  [DIR]
@@ -42,8 +42,9 @@ pub fn could_not(s: impl Into<String>) -> Fail {
 const USAGE: &str = "\
 tower-app - make, build, check and pack a Tower App
 
-  tower-app new <name> [--lang c|rust] [--dir PATH]
-                       a project from the SDK's starter (C unless --lang rust)
+  tower-app new <name> [--lang c|rust|python] [--dir PATH]
+                       a project from the SDK's starter (C unless --lang
+                       rust or --lang python)
   tower-app build [DIR]  the App's app.wasm, into DIR/build/
   tower-app check [DIR]  app.toml with the router's own parser, and
                          build/app.wasm when it is there
@@ -172,7 +173,7 @@ fn cmd_new(args: &[String]) -> Result<(), Fail> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--lang" => lang = it.next().cloned().ok_or_else(|| could_not("--lang takes c or rust"))?,
+            "--lang" => lang = it.next().cloned().ok_or_else(|| could_not("--lang takes c, rust or python"))?,
             "--dir" => dir = Some(PathBuf::from(it.next().ok_or_else(|| could_not("--dir takes a path"))?)),
             s if s.starts_with('-') => return Err(could_not(format!("new has no option {}", s))),
             s if name.is_none() => name = Some(s.to_string()),
@@ -183,7 +184,8 @@ fn cmd_new(args: &[String]) -> Result<(), Fail> {
     let lang = match lang.as_str() {
         "c" => project::Lang::C,
         "rust" => project::Lang::Rust,
-        other => return Err(could_not(format!("--lang is c or rust, not {}", other))),
+        "python" => project::Lang::Python,
+        other => return Err(could_not(format!("--lang is c, rust or python, not {}", other))),
     };
     let dir = dir.unwrap_or_else(|| PathBuf::from(&name));
     project::new(&name, lang, &dir)

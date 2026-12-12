@@ -139,6 +139,174 @@ fn tank_alarm_alarms_with_its_deadband() {
     assert!(out.contains("log      info: watching the level"), "{}", out);
 }
 
+/// The Python sample is tank-alarm, and alarms as the C one does: the same
+/// level, the same deadband, the same sequences, and both alarms BAD on a
+/// reading that is text (review of !751, item 1) - under the engine every
+/// router from edge-runtime 1.1~beta.1 runs, with MicroPython inside the
+/// committed module.
+#[test]
+fn tank_alarm_py_alarms_as_the_c_one_does() {
+    let Some(rt) = have_host() else { return };
+    let ex = sdk().join("examples/tank-alarm-py");
+    let d = project(
+        "tank-py",
+        &fs::read_to_string(ex.join("app.toml")).unwrap(),
+        &ex.join("tank-alarm-py.wasm"),
+        &[
+            ("tags.csv", "tank1.level
+50
+95
+89
+95
+87
+50
+5
+11
+5
+13
+n/a
+"),
+            ("grants.conf", "[[app]]
+name = \"tank-alarm-py\"
+version = \"1.0.0\"
+roles = [\"tank=tank1\"]
+uses = [\"level:level:::\"]
+"),
+        ],
+    );
+    let o = run(&d, &rt, &["--no-build", "--hold", "2"]);
+    let out = says(&o);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    assert_eq!(folded(&out, "app.tank-alarm-py.high"), "0, 1, 0, 0 (bad)", "{}", out);
+    assert_eq!(folded(&out, "app.tank-alarm-py.low"), "0, 1, 0, 0 (bad)", "{}", out);
+    assert!(out.contains("rows played: 11 of 11"), "{}", out);
+    assert!(out.contains("log      info: watching the level"), "{}", out);
+}
+
+/// A Python App's collector runs only between calls (python/tower_py.c,
+/// THE COLLECTOR): an App that makes more garbage than its heap over a few
+/// ticks keeps running, a tick that wants more than the heap gets
+/// MemoryError and the next tick runs, and an exception out of tick() is
+/// logged with its line and does not end the App. Built from source, so it
+/// needs the Python toolchain as well as the host.
+#[test]
+fn a_python_app_outlives_its_garbage_a_memory_error_and_an_exception() {
+    let Some(rt) = have_host() else { return };
+    let p = std::env::var_os("TOWER_PY").map(PathBuf::from).unwrap_or_else(|| "/opt/tower-py".into());
+    if !p.join("lib/libtowerpy.a").is_file() {
+        if std::env::var("TOWER_APP_TEST_REQUIRE").unwrap_or_default().split(',').any(|k| k.trim() == "python") {
+            panic!("TOWER_APP_TEST_REQUIRE names python and there is no TOWER_PY");
+        }
+        eprintln!("SKIPPED: no Tower MicroPython here (TOWER_PY)");
+        return;
+    }
+    let d = std::env::temp_dir().join(format!("tower-app-run-test-{}-pygc", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    fs::write(d.join("app.toml"), "name = \"gc\"
+version = \"0.1.0\"
+api = 2
+memory_pages = 8
+tick_ms = 100
+").unwrap();
+    // About 200 KiB of garbage a tick against a 384 KiB heap; tick 4 asks
+    // for 400 MB; tick 6 raises.
+    fs::write(
+        d.join("app.py"),
+        "import tower
+n = 0
+keep = [1, 2, 3]
+
+def tick():
+    global n
+    n += 1
+    junk = [bytearray(1024) for _ in range(200)]
+    if n == 4:
+        hog = [bytearray(4096) for _ in range(100000)]
+    if n == 6:
+        raise ValueError('planned at tick 6')
+    tower.tag_publish('app.gc.n', n)
+    tower.tag_publish('app.gc.keep', sum(keep) + len(junk))
+",
+    )
+    .unwrap();
+    let o = run(&d, &rt, &["--ticks", "12"]);
+    let out = says(&o);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    // 4 (MemoryError) and 6 (raised) published nothing, and every tick
+    // after them did. How many ticks a 12-tick run ends on varies by one
+    // (12 or 13 seen), so the sequence is held up to 10.
+    let n = folded(&out, "app.gc.n");
+    assert!(n.starts_with("1, 2, 3, 5, 7, 8, 9, 10"), "{}", out);
+    assert_eq!(folded(&out, "app.gc.keep"), "206", "{}", out);
+    // MicroPython's message and traceback for a MemoryError are allocated
+    // too; when the heap has no room left even for them it raises its
+    // static MemoryError bare ("MemoryError: "), which a heap 4 KiB smaller
+    // (the bytecode's share, review of !751) does here. Either is the call
+    // ending, which is what this holds.
+    assert!(out.contains("log      error: MemoryError:"), "{}", out);
+    assert!(out.contains("log      error:   File \"app.py\", line 12, in tick"), "{}", out);
+    assert!(out.contains("log      error: ValueError: planned at tick 6"), "{}", out);
+}
+
+/// tower.write_use and the refusals as exceptions, under the real host: a
+/// value outside the router's range raises ValueError, a mapped write use
+/// is then sent (True), a second inside its min_interval_ms is paced
+/// (False), a use mapped to nothing raises ValueError, and so does a
+/// tag_read of a name the App never declared. Built from source, so it needs the
+/// Python toolchain as well as the host.
+#[test]
+fn a_python_app_writes_a_use_and_gets_refusals_as_exceptions() {
+    let Some(rt) = have_host() else { return };
+    let p = std::env::var_os("TOWER_PY").map(PathBuf::from).unwrap_or_else(|| "/opt/tower-py".into());
+    if !p.join("lib/libtowerpy.a").is_file() {
+        if std::env::var("TOWER_APP_TEST_REQUIRE").unwrap_or_default().split(',').any(|k| k.trim() == "python") {
+            panic!("TOWER_APP_TEST_REQUIRE names python and there is no TOWER_PY");
+        }
+        eprintln!("SKIPPED: no Tower MicroPython here (TOWER_PY)");
+        return;
+    }
+    let d = std::env::temp_dir().join(format!("tower-app-run-test-{}-pywu", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(d.join("run")).unwrap();
+    fs::write(
+        d.join("app.toml"),
+        "name = \"pywu\"\nversion = \"0.1.0\"\napi = 2\nmemory_pages = 8\ntick_ms = 100\n\
+         [[equipment]]\nkey = \"drive\"\nlabel = \"Drive\"\n\
+         [[uses]]\nname = \"speed_set\"\nlabel = \"Speed\"\nequipment = \"drive\"\naccess = \"write\"\nmin = 30\nmax = 60\nmin_interval_ms = 60000\n\
+         [[uses]]\nname = \"spare_set\"\nlabel = \"Spare\"\nequipment = \"drive\"\naccess = \"write\"\n",
+    )
+    .unwrap();
+    // 1 for True, 0 for False, and the exception's class otherwise.
+    fs::write(
+        d.join("app.py"),
+        "import tower\n\
+         n = 0\n\n\
+         def rc(f):\n    try:\n        return 1 if f() else 0\n    except ValueError:\n        return 20\n    except TypeError:\n        return 30\n    except RuntimeError:\n        return 40\n\n\
+         def tick():\n    global n\n    n += 1\n    if n != 1:\n        return\n\
+         \x20   tower.tag_publish('app.pywu.range', rc(lambda: tower.write_use('speed_set', 58)))\n\
+         \x20   tower.tag_publish('app.pywu.sent', rc(lambda: tower.write_use('speed_set', 45)))\n\
+         \x20   tower.tag_publish('app.pywu.again', rc(lambda: tower.write_use('speed_set', 46)))\n\
+         \x20   tower.tag_publish('app.pywu.unmapped', rc(lambda: tower.write_use('spare_set', 1)))\n\
+         \x20   tower.tag_publish('app.pywu.undeclared', rc(lambda: tower.tag_read('nothing')))\n",
+    )
+    .unwrap();
+    fs::write(
+        d.join("run/grants.conf"),
+        "[[app]]\nname = \"pywu\"\nversion = \"0.1.0\"\nroles = [\"drive=vsd1\"]\nuses = [\"speed_set:VSD.Freq:35:55:\"]\n",
+    )
+    .unwrap();
+    let o = run(&d, &rt, &["--ticks", "3"]);
+    let out = says(&o);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    assert_eq!(folded(&out, "app.pywu.sent"), "1", "{}", out);
+    assert_eq!(folded(&out, "app.pywu.again"), "0", "{}", out);
+    assert_eq!(folded(&out, "app.pywu.range"), "20", "{}", out);
+    assert_eq!(folded(&out, "app.pywu.unmapped"), "20", "{}", out);
+    assert_eq!(folded(&out, "app.pywu.undeclared"), "20", "{}", out);
+    assert!(out.contains("sent by the host"), "{}", out);
+}
+
 #[test]
 fn pump_guard_goes_bad_on_a_reading_that_is_not_a_number() {
     let Some(rt) = have_host() else { return };

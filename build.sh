@@ -32,6 +32,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TESTS="$HERE/../tests/apps"
 WASI="${WASI_SDK:-/opt/wasi-sdk}"
+# python/build.sh's output - MicroPython for wasm32, and mpy-cross. The
+# SDK's image has it at /opt/tower-py.
+PY="${TOWER_PY:-/opt/tower-py}"
 DIGESTS="$TESTS/wasm/SOURCES.sha256"
 
 # No libc and no WASI: the host API is an App's only import. The stack is
@@ -40,6 +43,18 @@ DIGESTS="$TESTS/wasm/SOURCES.sha256"
 FLAGS="--target=wasm32-wasip1 -O2 -nostdlib -ffreestanding -fno-builtin
        -Wl,--no-entry -Wl,-z,stack-size=8192 -Wl,--initial-memory=131072
        -Wl,--max-memory=4194304 -Wl,--strip-all -I$HERE"
+
+# A Python App's link, word for word cli/src/project.rs's PY_LINK_FLAGS (a
+# test there holds the two equal); the memory flags come from each App's
+# memory_pages, as `tower-app build` adds them.
+PY_FLAGS="--target=wasm32-wasip1 -O2 -nostartfiles -Wl,--no-entry
+          -Wl,-z,stack-size=65536 -Wl,--export=app_init -Wl,--export=app_tick
+          -Wl,--compress-relocations -Wl,--strip-all"
+
+# The Python samples, each a tower-app project: name : directory.
+PY_APPS=(
+    "tank-alarm-py:$HERE/examples/tank-alarm-py"
+)
 
 # name : source : extra flags
 APPS=(
@@ -66,6 +81,7 @@ out_of() {     # where name's committed module lives
         # app.toml, and the same bytes `tower-app build` makes there
         # (apps-sdk/cli/tests/cli.rs holds the two to one set of flags).
         tank-alarm) echo "$HERE/examples/tank-alarm/tank-alarm.wasm" ;;
+        tank-alarm-py) echo "$HERE/examples/tank-alarm-py/tank-alarm-py.wasm" ;;
         *) echo "$TESTS/wasm/$1.wasm" ;;
     esac
 }
@@ -74,6 +90,10 @@ out_of() {     # where name's committed module lives
 inputs() {
     (cd "$HERE/.." && printf '%s\n' apps-sdk/build.sh apps-sdk/tower.h \
         apps-sdk/examples/pump_guard.c apps-sdk/examples/tank-alarm/src/main.c \
+        apps-sdk/examples/tank-alarm-py/app.py \
+        apps-sdk/examples/tank-alarm-py/app.toml \
+        apps-sdk/python/build.sh apps-sdk/python/mpconfigport.h \
+        apps-sdk/python/stubs.c apps-sdk/python/tower_py.c \
         tests/apps/src/*.c | sort -u)
 }
 
@@ -86,14 +106,47 @@ build_into() {   # dir: every module into dir/<name>.wasm
     done
 }
 
+# What `tower-app build` does to a Python project (project.rs
+# build_python): mpy-cross on app.py, one C file holding its bytes and a
+# heap of memory_pages less two pages and its bytecode, and the link. Only the values in
+# that C file decide the module's bytes, not how it is laid out.
+py_build_into() {   # dir: every Python sample into dir/<name>.wasm
+    local dir="$1" spec name proj pages heap
+    for spec in "${PY_APPS[@]}"; do
+        IFS=: read -r name proj <<< "$spec"
+        pages="$(sed -n 's/^memory_pages *= *\([0-9]*\).*/\1/p' "$proj/app.toml")"
+        (cd "$proj" && "$PY/bin/mpy-cross" -s app.py -o "$dir/$name.mpy" app.py)
+        # The CLI's py_heap: memory_pages less two pages and the bytecode,
+        # rounded up to 4 KiB.
+        heap=$(( (pages - 2) * 65536 - ($(wc -c < "$dir/$name.mpy") + 4095) / 4096 * 4096 ))
+        { echo "const unsigned char tower_app_mpy[] = {"
+          od -An -v -tu1 "$dir/$name.mpy" | tr -s ' \n' ',' | sed 's/^,//'
+          echo "};"
+          echo "const unsigned long tower_app_mpy_len = $(wc -c < "$dir/$name.mpy");"
+          echo "unsigned char tower_heap[$heap] __attribute__((aligned(16)));"
+          echo "const unsigned long tower_heap_len = $heap;"
+        } > "$dir/$name-glue.c"
+        # shellcheck disable=SC2086
+        "$WASI/bin/clang" $PY_FLAGS "-Wl,--initial-memory=$((pages * 65536))" \
+            "-Wl,--max-memory=$(( pages * 65536 > 4194304 ? pages * 65536 : 4194304 ))" \
+            -o "$dir/$name.wasm" "$dir/$name-glue.c" "$PY/lib/libtowerpy.a" -lsetjmp
+    done
+}
+have_py() { [ -x "$PY/bin/mpy-cross" ] && [ -f "$PY/lib/libtowerpy.a" ]; }
+
 if [ "${1:-}" = "--check" ]; then
     command -v sha256sum >/dev/null || { echo "no sha256sum"; exit 2; }
     if [ -x "$WASI/bin/clang" ]; then
         tmp="$(mktemp -d)"
         trap 'rm -rf "$tmp"' EXIT
         build_into "$tmp"
+        names=("${APPS[@]}")
+        if have_py; then
+            py_build_into "$tmp"
+            names+=("${PY_APPS[@]}")
+        fi
         bad=0
-        for spec in "${APPS[@]}"; do
+        for spec in "${names[@]}"; do
             name="${spec%%:*}"
             if ! cmp -s "$tmp/$name.wasm" "$(out_of "$name")"; then
                 echo "$(out_of "$name") is not its source's build - run" \
@@ -101,9 +154,13 @@ if [ "${1:-}" = "--check" ]; then
                 bad=1
             fi
         done
-        [ "$bad" = 0 ] && echo "    the committed Apps are their sources'" \
-                               "build (wasi-sdk at $WASI)"
-        exit "$bad"
+        [ "$bad" = 0 ] || exit 1
+        echo "    the committed Apps are their sources' build (wasi-sdk at $WASI)"
+        have_py && exit 0
+        # The Python samples need TOWER_PY as well: without it they are
+        # held by digest, as every module is where wasi-sdk is missing.
+        echo "    no Tower MicroPython at $PY (TOWER_PY): the Python samples" \
+             "are held by digest"
     fi
     [ -f "$DIGESTS" ] || { echo "no $DIGESTS"; exit 2; }
     if (cd "$HERE/.." && sha256sum -c --strict --quiet "$DIGESTS") &&
@@ -119,11 +176,15 @@ if [ "${1:-}" = "--check" ]; then
 fi
 
 [ -x "$WASI/bin/clang" ] || { echo "no wasi-sdk at $WASI (set WASI_SDK)"; exit 2; }
+# A rebuild writes the digests of every input, the Python samples' too, so
+# it builds them all or nothing.
+have_py || { echo "no Tower MicroPython at $PY (set TOWER_PY; python/build.sh makes one)"; exit 2; }
 mkdir -p "$TESTS/wasm"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 build_into "$tmp"
-for spec in "${APPS[@]}"; do
+py_build_into "$tmp"
+for spec in "${APPS[@]}" "${PY_APPS[@]}"; do
     name="${spec%%:*}"
     cp "$tmp/$name.wasm" "$(out_of "$name")"
     printf '    %-12s %6s bytes\n' "$name" "$(wc -c < "$(out_of "$name")")"

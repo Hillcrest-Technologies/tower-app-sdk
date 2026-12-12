@@ -1,6 +1,8 @@
 # The App SDK's image: everything an App author needs on any machine with
 # Docker - wasi-sdk 34 for C Apps, Rust with the wasm32-unknown-unknown
-# target for Rust Apps, tower-app, and the router's own bus and App host
+# target for Rust Apps, MicroPython 1.26.1 for wasm32 and mpy-cross for
+# Python Apps (/opt/tower-py, agent-c/apps-sdk/python/build.sh's output),
+# tower-app, and the router's own bus and App host
 # (edge-runtime, edge-runtime-apps) built for Linux, which is what
 # `tower-app run` runs an App under. tower-app on macOS and Windows runs
 # `run` inside it (cli/src/docker.rs), and a partner's CI can run
@@ -14,7 +16,7 @@
 # under apps/provisioning/ - with Dockerfile.dockerignore letting in only
 # those (the image is not published anywhere yet):
 #
-#   docker build -t tower-app-sdk:0.1.0 -f agent-c/apps-sdk/docker/Dockerfile .
+#   docker build -t tower-app-sdk:0.2.0 -f agent-c/apps-sdk/docker/Dockerfile .
 #
 # The tag's version is tower-app's (cli/Cargo.toml): that is the tag
 # `tower-app run` looks for. BOUNDARY: the edge-runtime here is built from
@@ -53,16 +55,13 @@ RUN git clone --quiet https://github.com/rustsec/advisory-db.git /opt/rustsec/ad
  && git -C /opt/rustsec/advisory-db checkout --quiet "$ADVISORY_DB_REF" \
  && git -C /opt/rustsec/advisory-db log -1 --format='%H %cs' > /opt/rustsec/SNAPSHOT
 
-# --- the image ----------------------------------------------------------------
-FROM rust:1.99.1-slim-trixie
+# --- wasi-sdk 34, for the image and for the Python stage -----------------------
+FROM rust:1.99.1-slim-trixie AS wasi
 # wasi-sdk 34 for the image's own architecture (MR !575 review #6: an
 # x86_64 clang in an arm64 image cannot run). BuildKit sets TARGETARCH. The
 # x86_64 digest is the one agent-c/apps-sdk/build.sh names; the arm64 one
 # was taken from the release's arm64-linux tarball on 2026-12-04. Any other
 # architecture stops the build here, naming it.
-# curl stays in the image after fetching wasi-sdk: `tower-app submit` sends
-# the bundle through it (cli/src/submit.rs), and purging it left submit in
-# the image ending on "curl is not installed here" (MR !646's review).
 ARG TARGETARCH
 ARG WASI_SDK_RELEASE=https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34
 RUN case "${TARGETARCH:-amd64}" in \
@@ -76,11 +75,33 @@ RUN case "${TARGETARCH:-amd64}" in \
  && echo "$WASI_SDK_SHA256  /tmp/wasi-sdk.tar.gz" | sha256sum -c --strict - \
  && mkdir /opt/wasi-sdk \
  && tar xzf /tmp/wasi-sdk.tar.gz -C /opt/wasi-sdk --strip-components=1 \
- && rm /tmp/wasi-sdk.tar.gz \
- && apt-get autoremove -y -qq \
+ && rm /tmp/wasi-sdk.tar.gz
+
+# --- Python Apps: MicroPython for wasm32, and mpy-cross ------------------------
+# python/build.sh fetches the MicroPython release it pins and checks its
+# digest, builds mpy-cross for this architecture and libtowerpy.a for
+# wasm32, and links no App: `tower-app build` links each one from what it
+# leaves in /opt/tower-py.
+FROM wasi AS python
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends gcc libc6-dev make python3 xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+COPY agent-c/apps-sdk/python /src/apps-sdk/python
+COPY agent-c/apps-sdk/tower.h /src/apps-sdk/tower.h
+RUN WASI_SDK=/opt/wasi-sdk bash /src/apps-sdk/python/build.sh /opt/tower-py
+
+# --- the image ----------------------------------------------------------------
+FROM rust:1.99.1-slim-trixie
+# curl stays in the image: `tower-app submit` sends the bundle through it
+# (cli/src/submit.rs), and purging it left submit in the image ending on
+# "curl is not installed here" (MR !646's review).
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && rustup target add wasm32-unknown-unknown \
  && rustup component add clippy
+COPY --from=wasi /opt/wasi-sdk /opt/wasi-sdk
+COPY --from=python /opt/tower-py /opt/tower-py
 COPY --from=build /src/agent-c/dist/edge-runtime-host /usr/local/bin/edge-runtime
 COPY --from=build /src/agent-c/dist/edge-runtime-apps-host /usr/local/bin/edge-runtime-apps
 COPY --from=build /src/agent-c/dist/wamr-LICENSE /usr/local/share/tower-app/wamr-LICENSE
@@ -91,6 +112,7 @@ COPY --from=build /src/agent-c/apps-sdk/target/release/tower-app /usr/local/bin/
 COPY --from=audit /opt/cargo-audit/bin/cargo-audit /usr/local/cargo/bin/cargo-audit
 COPY --from=audit /opt/rustsec /opt/rustsec
 ENV WASI_SDK=/opt/wasi-sdk \
+    TOWER_PY=/opt/tower-py \
     TOWER_RUNTIME_DIR=/usr/local/bin
 WORKDIR /work
 CMD ["tower-app", "--help"]

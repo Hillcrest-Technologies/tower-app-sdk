@@ -186,12 +186,27 @@ pub fn read(p: &std::path::Path) -> Result<Vec<u8>, ReadErr> {
 /// proposal is wasmparser's default, and a module using one the engine
 /// leaves out (GC, threads, memory64, tail calls) passes here and is
 /// refused at load - module.rs's head says so for the rest of the list.
-/// An App with exceptions needs edge-runtime 1.1~beta.2 on the router;
+/// An App with exceptions needs edge-runtime 1.1~beta.2 on the router
+/// (beta.1 ran it on a 16 KiB stack, two Python calls deep - !755);
 /// Tower holds that, not this check.
 pub fn features() -> wasmparser::WasmFeatures {
     use wasmparser::WasmFeatures as F;
     F::default().union(F::LEGACY_EXCEPTIONS)
 }
+
+/// Whether a module uses exception handling: a tag section, which clang
+/// writes for setjmp/longjmp and so every Python App has - the same test
+/// Tower makes when it publishes a version (apps/catalog/wasm_engine.py)
+/// and when it writes the package's Depends.
+pub fn uses_exceptions(wasm: &[u8]) -> bool {
+    wasmparser::Parser::new(0)
+        .parse_all(wasm)
+        .any(|p| matches!(p, Ok(wasmparser::Payload::TagSection(_))))
+}
+
+/// What check and build say of such a module: a router whose runtime is
+/// older cannot load it, and Tower installs it only where it runs.
+pub const EXCEPTIONS_NOTE: &str = "note: this module uses WebAssembly exception handling (every Python App does): it runs on edge-runtime 1.1~beta.2 or newer, and Tower installs it only on routers that have it";
 
 /// The first exnref instruction in a module that validated, or None: what
 /// WAMR 2.4.5 refuses at load, said here first. Only the two instructions

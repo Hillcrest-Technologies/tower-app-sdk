@@ -1,9 +1,11 @@
 //! tower-app, driven as an author drives it: the binary, in a directory.
 //!
-//! Two toolchains are outside cargo's reach: wasi-sdk (a C App's clang)
-//! and the Rust standard library for wasm32-unknown-unknown. A test that
+//! Three toolchains are outside cargo's reach: wasi-sdk (a C App's clang),
+//! the Rust standard library for wasm32-unknown-unknown, and the SDK's
+//! MicroPython (TOWER_PY, python/build.sh's output, with wasi-sdk) for a
+//! Python App. A test that
 //! needs one this machine has not SKIPS, saying so on stderr - unless
-//! TOWER_APP_TEST_REQUIRE names it ("c", "rust", or "c,rust"), and then it
+//! TOWER_APP_TEST_REQUIRE names it ("c", "rust", "python", or a list), and then it
 //! fails. CI's job sets the ones its image has, so a toolchain gone missing
 //! there is a red job, not a quiet skip (the job's comment in
 //! .gitlab-ci.yml says which it has).
@@ -62,6 +64,11 @@ fn have(kind: &str) -> bool {
             let o = Command::new("rustc").args(["--print", "target-libdir", "--target", "wasm32-unknown-unknown"]).output();
             matches!(o, Ok(o) if o.status.success() && Path::new(String::from_utf8_lossy(&o.stdout).trim()).is_dir())
         }
+        "python" => {
+            let w = std::env::var_os("WASI_SDK").map(PathBuf::from).unwrap_or_else(|| "/opt/wasi-sdk".into());
+            let p = std::env::var_os("TOWER_PY").map(PathBuf::from).unwrap_or_else(|| "/opt/tower-py".into());
+            w.join("bin/clang").is_file() && p.join("lib/libtowerpy.a").is_file() && p.join("bin/mpy-cross").is_file()
+        }
         _ => unreachable!(),
     };
     if !here {
@@ -72,7 +79,11 @@ fn have(kind: &str) -> bool {
         eprintln!(
             "SKIPPED: no {} toolchain here ({}); the build-from-source half of this test did not run",
             kind,
-            if kind == "c" { "wasi-sdk: set WASI_SDK" } else { "rustup target add wasm32-unknown-unknown" }
+            match kind {
+                "c" => "wasi-sdk: set WASI_SDK",
+                "python" => "wasi-sdk and the SDK's MicroPython: set WASI_SDK and TOWER_PY",
+                _ => "rustup target add wasm32-unknown-unknown",
+            }
         );
     }
     here
@@ -227,7 +238,8 @@ fn the_starters_are_api_2() {
     let d = scratch("api2-starters");
     ok(&d, &["new", "c2"]);
     ok(&d, &["new", "r2", "--lang", "rust"]);
-    for p in ["c2", "r2"] {
+    ok(&d, &["new", "p2", "--lang", "python"]);
+    for p in ["c2", "r2", "p2"] {
         let out = ok(&d.join(p), &["check"]);
         assert!(out.contains(", api 2, ") && out.contains("0 equipment, 0 uses, 1 settings - the router takes it"), "{}", out);
         assert!(!out.contains("deprecated"), "{}", out);
@@ -282,6 +294,30 @@ fn new_writes_a_project_the_router_takes() {
     );
     let out = ok(&d.join("demo-rs"), &["check"]);
     assert!(out.contains("demo-rs 0.1.0"), "{}", out);
+    ok(&d, &["new", "demo-py", "--lang", "python"]);
+    for f in ["app.toml", "app.py", "README.md", ".gitignore"] {
+        assert!(d.join("demo-py").join(f).is_file(), "Python starter lacks {}", f);
+    }
+    let main = fs::read_to_string(d.join("demo-py/app.py")).unwrap();
+    assert!(main.contains("\"app.demo-py.uptime_s\"") && !main.contains("{{"), "{}", main);
+    let out = ok(&d.join("demo-py"), &["check"]);
+    assert!(out.contains("demo-py 0.1.0, api 2, memory_pages 8"), "{}", out);
+}
+
+/// What every Python App's module carries besides the author's code -
+/// MicroPython, wasi-libc (with musl's notice) and the SDK's glue - and so
+/// what a new Python project carries, byte for byte the SDK's copies.
+#[test]
+fn a_python_project_carries_the_licences_of_what_its_module_holds() {
+    let d = scratch("py-licences");
+    ok(&d, &["new", "lp", "--lang", "python"]);
+    for f in ["micropython.txt", "wasi-libc.txt", "musl.txt"] {
+        assert_eq!(fs::read(d.join("lp/licenses").join(f)).unwrap(), fs::read(sdk().join("python/licenses").join(f)).unwrap(), "{}", f);
+    }
+    assert_eq!(fs::read(d.join("lp/licenses/LICENSE")).unwrap(), fs::read(sdk().join("LICENSE")).unwrap());
+    assert_eq!(fs::read(d.join("lp/licenses/NOTICE")).unwrap(), fs::read(sdk().join("NOTICE")).unwrap());
+    assert!(fs::read_to_string(d.join("lp/licenses/micropython.txt")).unwrap().contains("Damien P. George"));
+    assert!(!fs::read_to_string(d.join("lp/app.py")).unwrap().contains("SPDX"), "app.py is the partner's");
 }
 
 /// The SDK's files a new project carries say their licence in their first
@@ -375,6 +411,102 @@ fn tank_alarm_builds_to_its_committed_module() {
     bundle_is_whole(&tgz, "tank-alarm-2.0.0", &["app.toml", "app.wasm", "src/main.c", "SHA256SUMS"]);
     // the committed module is a build output: the bundle's one app.wasm is pack's own build
     assert!(!bundle(&tgz).iter().any(|(p, _)| p.ends_with("tank-alarm.wasm")));
+}
+
+#[test]
+fn python_round_trip() {
+    let d = scratch("py-trip");
+    ok(&d, &["new", "trip-py", "--lang", "python"]);
+    let p = d.join("trip-py");
+    if !have("python") {
+        return;
+    }
+    let out = ok(&p, &["build"]);
+    assert!(out.contains("8 of 8 pages at start") && out.contains("exception handling"), "{}", out);
+    assert!(out.contains("imports tower.{"), "{}", out);
+    let out = ok(&p, &["check"]);
+    assert!(out.contains("build/app.wasm: 8 of 8 pages at start - the router takes it"), "{}", out);
+    assert!(out.contains("edge-runtime 1.1~beta.2 or newer"), "{}", out);
+    ok(&p, &["pack"]);
+    let tgz = p.join("dist/trip-py-0.1.0.tar.gz");
+    bundle_is_whole(
+        &tgz,
+        "trip-py-0.1.0",
+        &["app.toml", "app.wasm", "app.py", "licenses/micropython.txt", "licenses/wasi-libc.txt", "licenses/musl.txt", "licenses/LICENSE", "licenses/NOTICE", "SHA256SUMS"],
+    );
+    assert!(!bundle(&tgz).iter().any(|(p, _)| p.contains("app.mpy") || p.contains("app_py.c")), "a build file packed");
+    let first = fs::read(&tgz).unwrap();
+    ok(&p, &["pack"]);
+    assert_eq!(first, fs::read(&tgz).unwrap(), "pack is not deterministic");
+}
+
+/// The committed Python sample is what `tower-app build` makes of it:
+/// build.sh's py_build_into and the command line are one build.
+#[test]
+fn tank_alarm_py_builds_to_its_committed_module() {
+    let src = sdk().join("examples/tank-alarm-py");
+    let d = scratch("tank-py").join("tank-alarm-py");
+    copy_tree(&src, &d);
+    if !have("python") {
+        return;
+    }
+    ok(&d, &["build"]);
+    assert_eq!(
+        fs::read(d.join("build/app.wasm")).unwrap(),
+        fs::read(src.join("tank-alarm-py.wasm")).unwrap(),
+        "tower-app build of examples/tank-alarm-py is not the committed tank-alarm-py.wasm - run bash agent-c/apps-sdk/build.sh"
+    );
+}
+
+#[test]
+fn build_refuses_python_that_does_not_compile_and_a_heap_too_small() {
+    let d = scratch("py-refused");
+    ok(&d, &["new", "badpy", "--lang", "python"]);
+    let p = d.join("badpy");
+    if !have("python") {
+        return;
+    }
+    fs::write(p.join("app.py"), "import tower\ndef tick(:\n    pass\n").unwrap();
+    let o = run(&p, &["build"]);
+    assert_eq!(o.status.code(), Some(1), "{}", says(&o));
+    assert!(says(&o).contains("SyntaxError") && says(&o).contains("app.py does not compile"), "{}", says(&o));
+    assert!(!p.join("build/app.wasm").exists());
+    fs::write(p.join("app.py"), "def tick():\n    pass\n").unwrap();
+    let toml = fs::read_to_string(p.join("app.toml")).unwrap().replace("memory_pages = 8", "memory_pages = 2");
+    fs::write(p.join("app.toml"), toml).unwrap();
+    let o = run(&p, &["build"]);
+    assert_eq!(o.status.code(), Some(1), "{}", says(&o));
+    assert!(says(&o).contains("memory_pages 2 leaves Python no heap"), "{}", says(&o));
+}
+
+/// app.py's bytecode is linked into the module beside the heap, so the heap
+/// is what memory_pages leaves after it (review of !751, Codex 4368): an App
+/// with more bytecode than one page builds and runs, and one whose bytecode
+/// leaves no heap is refused in a sentence that names the bytecode.
+#[test]
+fn a_python_app_with_more_bytecode_than_a_page_builds_and_runs() {
+    let d = scratch("py-big");
+    ok(&d, &["new", "bigpy", "--lang", "python"]);
+    let p = d.join("bigpy");
+    if !have("python") {
+        return;
+    }
+    // About 100 KiB of string constants, which mpy-cross keeps in the
+    // bytecode: four times what the one page beside the stack had room for.
+    let mut src = String::from("import tower\nTABLE = (\n");
+    for i in 0..400 {
+        src.push_str(&format!("    \"{:03}{}\",\n", i, "x".repeat(250)));
+    }
+    src.push_str(")\n\ndef tick():\n    tower.tag_publish(\"app.bigpy.n\", len(TABLE))\n");
+    fs::write(p.join("app.py"), &src).unwrap();
+    let o = run(&p, &["build"]);
+    assert_eq!(o.status.code(), Some(0), "{}", says(&o));
+    assert!(p.join("build/app.wasm").exists());
+    let toml = fs::read_to_string(p.join("app.toml")).unwrap().replace("memory_pages = 8", "memory_pages = 4");
+    fs::write(p.join("app.toml"), toml).unwrap();
+    let o = run(&p, &["build"]);
+    assert_eq!(o.status.code(), Some(1), "{}", says(&o));
+    assert!(says(&o).contains("memory_pages 4 leaves Python no heap") && says(&o).contains("of bytecode"), "{}", says(&o));
 }
 
 // --- build refuses what the host refuses ------------------------------------

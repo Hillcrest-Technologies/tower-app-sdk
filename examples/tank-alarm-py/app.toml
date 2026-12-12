@@ -1,0 +1,42 @@
+# tank-alarm-py: tank-alarm in Python - a high and a low alarm on one
+# tank's level (app.toml api 2).
+name = "tank-alarm-py"
+version = "1.0.0"
+api = 2
+description = "A high and a low alarm on one tank's level, in Python."
+# A Python App: 2 pages of stack and interpreter, the rest heap (384 KiB).
+memory_pages = 8
+tick_ms = 1000
+
+[[equipment]]
+key = "tank"
+label = "Tank level sensor"
+
+[[uses]]
+name = "level"
+label = "Tank level"
+equipment = "tank"
+access = "read"
+
+# In the level's own unit. The alarm turns off only past the deadband.
+[[config]]
+key = "high"
+label = "High alarm at"
+type = "number"
+default = 90
+scope = "router"
+
+[[config]]
+key = "low"
+label = "Low alarm at"
+type = "number"
+default = 10
+scope = "router"
+
+[[config]]
+key = "deadband"
+label = "Deadband"
+type = "number"
+min = 0
+default = 2
+scope = "router"
