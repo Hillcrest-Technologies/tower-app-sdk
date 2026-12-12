@@ -481,7 +481,7 @@ fn build_refuses_python_that_does_not_compile_and_a_heap_too_small() {
 
 /// app.py's bytecode is linked into the module beside the heap, so the heap
 /// is what memory_pages leaves after it (review of !751, Codex 4368): an App
-/// with more bytecode than one page builds and runs, and one whose bytecode
+/// with more bytecode than one page builds, and one whose bytecode
 /// leaves no heap is refused in a sentence that names the bytecode.
 #[test]
 fn a_python_app_with_more_bytecode_than_a_page_builds() {

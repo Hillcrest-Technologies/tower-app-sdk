@@ -30,7 +30,12 @@ RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends gcc libc6-dev file \
  && rm -rf /var/lib/apt/lists/*
 COPY agent-c /src/agent-c
-COPY apps/provisioning /src/apps/provisioning
+# The three VERSION files build.sh reads, one by one: a COPY of the whole
+# apps/provisioning finds nothing under buildah, which filters out a
+# directory the ignore file lets in only a file below.
+COPY apps/provisioning/edge_light/VERSION /src/apps/provisioning/edge_light/VERSION
+COPY apps/provisioning/autoramp/VERSION /src/apps/provisioning/autoramp/VERSION
+COPY apps/provisioning/edge_runtime/VERSION /src/apps/provisioning/edge_runtime/VERSION
 WORKDIR /src/agent-c
 # build.sh's own host targets: edge-runtime (the bus) and edge-runtime-apps
 # (mod_apps.c on the WAMR release build.sh pins and checks by digest).
