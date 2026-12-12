@@ -484,7 +484,7 @@ fn build_refuses_python_that_does_not_compile_and_a_heap_too_small() {
 /// with more bytecode than one page builds and runs, and one whose bytecode
 /// leaves no heap is refused in a sentence that names the bytecode.
 #[test]
-fn a_python_app_with_more_bytecode_than_a_page_builds_and_runs() {
+fn a_python_app_with_more_bytecode_than_a_page_builds() {
     let d = scratch("py-big");
     ok(&d, &["new", "bigpy", "--lang", "python"]);
     let p = d.join("bigpy");

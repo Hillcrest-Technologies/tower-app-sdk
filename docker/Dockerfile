@@ -14,7 +14,8 @@
 # Built from the repository's root - the runtime and the App host are
 # agent-c's sources, and agent-c/build.sh reads the packages' VERSION files
 # under apps/provisioning/ - with Dockerfile.dockerignore letting in only
-# those (the image is not published anywhere yet):
+# those (CI publishes the same build to Tower's private registry for its App
+# builder; a partner builds it themselves):
 #
 #   docker build -t tower-app-sdk:0.2.0 -f agent-c/apps-sdk/docker/Dockerfile .
 #

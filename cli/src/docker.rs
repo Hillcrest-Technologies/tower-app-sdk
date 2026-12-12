@@ -8,8 +8,9 @@
 //! `tower-app run` arguments are passed through; the build inside writes
 //! build/ (and target/) in that directory, as a local build would.
 //!
-//! BOUNDARY. The image is not published anywhere yet: it is built once
-//! from the repository (the command is in the message below) and found by
+//! BOUNDARY. An author's image is built once from the repository (the
+//! command is in the message below; the published copy is private, for
+//! Tower's own App builder) and found by
 //! its tag, tower-app-sdk:<this SDK's version>. A path given to run that is
 //! outside the project directory is not mounted, and is refused here.
 use crate::run::Opts;
