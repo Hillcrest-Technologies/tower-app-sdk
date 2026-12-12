@@ -186,7 +186,7 @@ pub fn read(p: &std::path::Path) -> Result<Vec<u8>, ReadErr> {
 /// proposal is wasmparser's default, and a module using one the engine
 /// leaves out (GC, threads, memory64, tail calls) passes here and is
 /// refused at load - module.rs's head says so for the rest of the list.
-/// An App with exceptions needs edge-runtime 1.1~beta.1 on the router;
+/// An App with exceptions needs edge-runtime 1.1~beta.2 on the router;
 /// Tower holds that, not this check.
 pub fn features() -> wasmparser::WasmFeatures {
     use wasmparser::WasmFeatures as F;
