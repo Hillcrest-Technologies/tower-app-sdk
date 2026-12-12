@@ -2,7 +2,7 @@
 //! host.
 //!
 //! WHAT RUNS IT. Not a copy of the host: edge-runtime (the bus) and
-//! edge-runtime-apps (mod_apps.c on WAMR 2.4.5's fast interpreter), the
+//! edge-runtime-apps (mod_apps.c on WAMR 2.4.5's classic interpreter), the
 //! same sources a router runs, built for this machine by agent-c/build.sh
 //! (`runtime`, `apps`) or shipped in the SDK's Docker image. This file only
 //! sets them up and plays the field: it lays the App out as a router does

@@ -54,6 +54,7 @@ APPS=(
     "writer:$TESTS/src/writer.c:"
     "rewriter:$TESTS/src/rewriter.c:"
     "named:$TESTS/src/named.c:"
+    "jumper:$TESTS/src/jumper.c:-mllvm -wasm-enable-sjlj -lsetjmp"
     "wasi:$TESTS/src/refused.c:-DUSES_WASI"
     "noinit:$TESTS/src/refused.c:-DNO_INIT"
 )

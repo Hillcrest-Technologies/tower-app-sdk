@@ -167,12 +167,65 @@ pub fn read(p: &std::path::Path) -> Result<Vec<u8>, ReadErr> {
     std::fs::read(p).map_err(ReadErr::Io)
 }
 
+/// What the validator accepts: wasmparser's defaults, with exception
+/// handling's LEGACY encoding (try, catch, rethrow, delegate) on as well.
+/// The exnref encoding (try_table, throw_ref) is on too, because wasmparser
+/// 0.262 will not read a tag section without it, and is refused after
+/// validation instead (exnref_op).
+///
+/// WHY. The App host's engine is WAMR 2.4.5's classic interpreter built
+/// with WASM_ENABLE_EXCE_HANDLING and TAGS (agent-c/build.sh WAMR_DEFINES,
+/// chosen on 2026-12-12 so Python Apps run): it loads the legacy
+/// instructions - what clang's setjmp/longjmp lowering emits, and so what
+/// MicroPython's exceptions are - and refuses try_table and throw_ref.
+/// wasmparser 0.262's defaults are the other way round (exceptions on,
+/// legacy_exceptions off), which refused every Python App and passed a
+/// module the host cannot load.
+///
+/// BOUNDARY. Only exception handling is set to the host's; every other
+/// proposal is wasmparser's default, and a module using one the engine
+/// leaves out (GC, threads, memory64, tail calls) passes here and is
+/// refused at load - module.rs's head says so for the rest of the list.
+/// An App with exceptions needs edge-runtime 1.1~beta.1 on the router;
+/// Tower holds that, not this check.
+pub fn features() -> wasmparser::WasmFeatures {
+    use wasmparser::WasmFeatures as F;
+    F::default().union(F::LEGACY_EXCEPTIONS)
+}
+
+/// The first exnref instruction in a module that validated, or None: what
+/// WAMR 2.4.5 refuses at load, said here first. Only the two instructions
+/// are looked for; a module that declares an exnref local and never throws
+/// or catches with it passes here and is refused at load.
+fn exnref_op(wasm: &[u8]) -> Option<&'static str> {
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        if let Ok(wasmparser::Payload::CodeSectionEntry(body)) = payload {
+            let Ok(mut ops) = body.get_operators_reader() else { continue };
+            while !ops.eof() {
+                match ops.read() {
+                    Ok(wasmparser::Operator::TryTable { .. }) => return Some("try_table"),
+                    Ok(wasmparser::Operator::ThrowRef) => return Some("throw_ref"),
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+        }
+    }
+    None
+}
+
 pub fn check(wasm: &[u8], memory_pages: u64) -> Result<Shape, Vec<String>> {
     if wasm.is_empty() || wasm.len() > WASM_MAX {
         return Err(vec![format!("app.wasm is empty or more than {} bytes", WASM_MAX)]);
     }
-    if let Err(e) = wasmparser::validate(wasm) {
+    if let Err(e) = wasmparser::Validator::new_with_features(features()).validate_all(wasm) {
         return Err(vec![format!("app.wasm is not a WebAssembly module the engine can load: {}", e.message())]);
+    }
+    if let Some(op) = exnref_op(wasm) {
+        return Err(vec![format!(
+            "app.wasm is not a WebAssembly module the engine can load: it uses {}, the newer exception handling the router's engine does not run; build with the legacy encoding (clang's default, -mllvm -wasm-use-legacy-eh)",
+            op
+        )]);
     }
     walk(wasm, memory_pages).map_err(|e| vec![e]).and_then(|(shape, refusals)| {
         if refusals.is_empty() {
@@ -371,6 +424,49 @@ mod tests {
         // sections must be in order: a start section (8) goes before code
         s.sort_by_key(|(id, _)| if *id == 8 { 7 } else { *id });
         module(&s)
+    }
+
+    /// An App whose app_tick is `body` (no locals), with a tag section
+    /// declaring one tag of type (i32) -> () - the shape clang's
+    /// setjmp/longjmp lowering gives a module (__c_longjmp).
+    fn app_with_tick(body: &[u8]) -> Vec<u8> {
+        let types = vec![2, 0x60, 0, 0, 0x60, 1, I32, 0];
+        let funcs = vec![2, 0, 0];
+        let mem = vec![1, 0, 2];
+        let tags = vec![1, 0, 1];
+        let mut exp = vec![2];
+        exp.extend(name("app_init"));
+        exp.extend([0, 0]);
+        exp.extend(name("app_tick"));
+        exp.extend([0, 1]);
+        let mut tick = vec![0];
+        tick.extend(body);
+        let mut code = vec![2, 2, 0, 0x0b, tick.len() as u8];
+        code.extend(tick);
+        // the tag section (13) sits between memory (5) and export (7)
+        module(&[(1, types), (3, funcs), (5, mem), (13, tags), (7, exp), (10, code)])
+    }
+
+    #[test]
+    fn legacy_exception_handling_passes_and_exnref_is_refused() {
+        // try (i32.const 0; throw 0) catch 0 (drop) end - what a Python
+        // App's MicroPython is made of
+        let legacy = app_with_tick(&[0x06, 0x40, 0x41, 0x00, 0x08, 0x00, 0x07, 0x00, 0x1a, 0x0b, 0x0b]);
+        check(&legacy, 2).expect("the legacy encoding passes");
+        // try_table with no catches: the exnref proposal, which the host's
+        // WAMR does not load
+        let exnref = app_with_tick(&[0x1f, 0x40, 0x00, 0x0b, 0x0b]);
+        let e = check(&exnref, 2).unwrap_err();
+        assert!(e[0].contains("it uses try_table"), "{:?}", e);
+    }
+
+    #[test]
+    fn the_committed_exception_app_passes() {
+        // tests/apps/src/jumper.c, built with -mllvm -wasm-enable-sjlj
+        let wasm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/apps/wasm/jumper.wasm"));
+        if let Ok(wasm) = wasm {
+            check(&wasm, 2).expect("jumper passes");
+        }
     }
 
     #[test]

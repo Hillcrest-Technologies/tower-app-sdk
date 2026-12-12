@@ -2,7 +2,7 @@
 /* tower.h - writing a Tower App in C, host API version 1.
  *
  * An App is a WebAssembly module that runs under edge-runtime on every
- * Tower device family, the Gen-1 included, on WAMR's fast interpreter. It
+ * Tower device family, the Gen-1 included, on WAMR's classic interpreter. It
  * reads and publishes TAGS - the runtime's named values - and never opens a
  * port, a file or a socket: these functions are everything it can do, and
  * the host checks every call against the App's app.toml.
