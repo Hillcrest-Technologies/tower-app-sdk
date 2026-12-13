@@ -43,6 +43,11 @@ MP_VERSION=1.26.1
 MP_URL="https://micropython.org/resources/source/micropython-$MP_VERSION.tar.xz"
 # Taken 2026-12-12 from the release tarball above.
 MP_SHA256=12be6514df6272c0fcb328122b534af6b12abdd52435c19f40ee1707cc43ac98
+# MicroPython writes its build date into the banner (py/makeversionhdr.py
+# reads SOURCE_DATE_EPOCH, else today), so a rebuild on another day gave
+# other bytes and the committed Apps stopped being their build. The
+# release's date instead: 2025-09-11, the newest file in the tarball.
+export SOURCE_DATE_EPOCH=1757548800
 
 [ $# -ge 1 ] || { echo "usage: $0 OUT [MICROPYTHON_SOURCE]" >&2; exit 2; }
 mkdir -p "$1"
