@@ -6,9 +6,16 @@
 //! manifest parser is. This file carries each of them, with the host's
 //! sentence:
 //!
-//!   - every import a function of module "tower", one of the seven tower.h
-//!     names, with the signature the host links it with (load_app, the
-//!     NativeSymbol table `natives`) - no memory, table or global import;
+//!   - every import a function of module "tower", one of the eleven
+//!     tower.h names, with the signature the host links it with (load_app,
+//!     the NativeSymbol table `natives`) - no memory, table or global
+//!     import;
+//!   - a module that imports read_now or write_req exports app_on_reply
+//!     as (i32, i32, f64) -> () (load_app);
+//!   - every call_indirect's table index one zero byte: the engine is
+//!     built without reference types (agent-c/build.sh REF_TYPES=0) and
+//!     refuses the five-byte index a link without --compress-relocations
+//!     leaves ("zero byte expected"), at load, where nothing else said so;
 //!   - no start section, and no export named __post_instantiate or
 //!     __wasm_call_ctors, which WAMR would run inside instantiation
 //!     (precheck);
@@ -35,7 +42,55 @@ const HOST_API: &[(&str, &[u8], &[u8])] = &[
     ("now_ms", &[], &[I64]),
     ("config_get", &[I32, I32, I32, I32], &[I32]),
     ("write", &[I32, I32, I32, I32, F64], &[I32]),
+    // THE ASKS (agent-c/src/runtime/apps.h): edge-runtime 1.1~beta.8 on.
+    ("read_now", &[I32, I32], &[I32]),
+    ("write_req", &[I32, I32, F64], &[I32]),
+    ("store_get", &[I32, I32, I32], &[I32]),
+    ("store_set", &[I32, I32, F64], &[I32]),
 ];
+
+/// The imports only edge-runtime ASKS_RUNTIME and newer links: a module
+/// that has one runs nowhere older, and Tower installs it only where it
+/// runs (apps/catalog/wasm_engine.py uses_asks, the same list).
+pub const ASKS: &[&str] = &["read_now", "write_req", "store_get", "store_set"];
+pub const ASKS_RUNTIME: &str = "1.1~beta.8";
+
+/// Whether a module imports any of ASKS.
+pub fn uses_asks(wasm: &[u8]) -> bool {
+    let imports = || -> Result<bool, String> {
+        let mut r = Reader { b: wasm, p: 8 };
+        while r.p < wasm.len() {
+            let id = r.byte()?;
+            let len = r.leb()? as usize;
+            let body = r.bytes(len)?;
+            if id != 2 {
+                continue;
+            }
+            let mut s = Reader { b: body, p: 0 };
+            for _ in 0..s.leb()? {
+                let module = s.name()?;
+                let name = s.name()?;
+                if s.byte()? != 0 {
+                    return Ok(false); // a non-function import: refused anyway
+                }
+                s.leb()?;
+                if module == "tower" && ASKS.contains(&name.as_str()) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    };
+    imports().unwrap_or(false)
+}
+
+/// What check and build say of such a module.
+pub fn asks_note() -> String {
+    format!(
+        "note: this module imports read_now, write_req, store_get or store_set: it runs on edge-runtime {} or newer, and Tower installs it only on routers that have it",
+        ASKS_RUNTIME
+    )
+}
 
 const I32: u8 = 0x7f;
 const I64: u8 = 0x7e;
@@ -47,6 +102,7 @@ pub struct Shape {
     pub start_pages: u64,
     pub imports: Vec<String>,
     pub on_tag: bool,
+    pub on_reply: bool,
 }
 
 #[derive(Clone)]
@@ -236,6 +292,12 @@ pub fn check(wasm: &[u8], memory_pages: u64) -> Result<Shape, Vec<String>> {
     if let Err(e) = wasmparser::Validator::new_with_features(features()).validate_all(wasm) {
         return Err(vec![format!("app.wasm is not a WebAssembly module the engine can load: {}", e.message())]);
     }
+    if let Some(at) = padded_table_index(wasm) {
+        return Err(vec![format!(
+            "app.wasm is not a WebAssembly module the engine can load: its call_indirect at byte {} names its table in more than one byte, which the router's engine (no reference types) refuses; link with -Wl,--compress-relocations, as tower-app build does",
+            at
+        )]);
+    }
     if let Some(op) = exnref_op(wasm) {
         return Err(vec![format!(
             "app.wasm is not a WebAssembly module the engine can load: it uses {}, the newer exception handling the router's engine does not run; build with the legacy encoding (clang's default, -mllvm -wasm-use-legacy-eh)",
@@ -257,7 +319,7 @@ fn walk(wasm: &[u8], memory_pages: u64) -> Result<(Shape, Vec<String>), String> 
     let mut funcs: Vec<u32> = Vec::new(); // type index per function, imports first
     let mut exports: Vec<(String, u8, u32)> = Vec::new();
     let mut refusals = Vec::new();
-    let mut shape = Shape { start_pages: 0, imports: Vec::new(), on_tag: false };
+    let mut shape = Shape { start_pages: 0, imports: Vec::new(), on_tag: false, on_reply: false };
 
     while r.p < wasm.len() {
         let id = r.byte()?;
@@ -367,13 +429,22 @@ fn walk(wasm: &[u8], memory_pages: u64) -> Result<(Shape, Vec<String>), String> 
             .find(|(n, k, _)| n == name && *k == 0)
             .map(|(_, _, idx)| funcs.get(*idx as usize).and_then(|t| types.get(*t as usize).cloned().flatten()))
     };
-    for (name, params) in [("app_init", &[][..]), ("app_tick", &[][..]), ("app_on_tag", &[I32, I32, F64, I32][..])] {
+    for (name, params) in [
+        ("app_init", &[][..]),
+        ("app_tick", &[][..]),
+        ("app_on_tag", &[I32, I32, F64, I32][..]),
+        ("app_on_reply", &[I32, I32, F64][..]),
+    ] {
+        let optional = name == "app_on_tag" || name == "app_on_reply";
         match type_of(name) {
-            None if name != "app_on_tag" => refusals.push(format!("app.wasm does not export {}", name)),
+            None if !optional => refusals.push(format!("app.wasm does not export {}", name)),
             None => {}
             Some(Some(ft)) if ft.params == params && ft.results.is_empty() => {
                 if name == "app_on_tag" {
                     shape.on_tag = true;
+                }
+                if name == "app_on_reply" {
+                    shape.on_reply = true;
                 }
             }
             Some(_) => refusals.push(format!(
@@ -383,7 +454,44 @@ fn walk(wasm: &[u8], memory_pages: u64) -> Result<(Shape, Vec<String>), String> 
             )),
         }
     }
+    if !shape.on_reply {
+        if let Some(ask) = shape.imports.iter().find(|n| *n == "read_now" || *n == "write_req") {
+            refusals.push(format!(
+                "app.wasm imports tower.{} and exports no app_on_reply(i32, i32, f64) to hear its answers",
+                ask
+            ));
+        }
+    }
     Ok((shape, refusals))
+}
+
+/// The first call_indirect whose table index is not the one zero byte
+/// the router's engine reads: None when there is none. The engine has no
+/// reference types, so it reads that index as a reserved byte that must
+/// be 0x00, and wasm-ld writes it as a five-byte number unless the link
+/// compresses relocations. Read off the raw bytes, since a parser hands
+/// back the index's value - 0 either way.
+fn padded_table_index(wasm: &[u8]) -> Option<usize> {
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        if let Ok(wasmparser::Payload::CodeSectionEntry(body)) = payload {
+            let Ok(mut ops) = body.get_operators_reader() else { continue };
+            while !ops.eof() {
+                let Ok((op, at)) = ops.read_with_offset() else { break };
+                let at = at as usize;
+                if let wasmparser::Operator::CallIndirect { .. } = op {
+                    // 0x11, the type index (a LEB), then the table's.
+                    let mut p = at + 1;
+                    while wasm.get(p).is_some_and(|b| b & 0x80 != 0) {
+                        p += 1;
+                    }
+                    if wasm.get(p + 1) != Some(&0) {
+                        return Some(at);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -473,6 +581,45 @@ mod tests {
         let exnref = app_with_tick(&[0x1f, 0x40, 0x00, 0x0b, 0x0b]);
         let e = check(&exnref, 2).unwrap_err();
         assert!(e[0].contains("it uses try_table"), "{:?}", e);
+    }
+
+    /// An App whose app_tick calls through table 0 with `index` as the
+    /// call_indirect's table index bytes.
+    fn app_calling_indirect(index: &[u8]) -> Vec<u8> {
+        let types = vec![1, 0x60, 0, 0];
+        let funcs = vec![2, 0, 0];
+        let table = vec![1, 0x70, 0x00, 1];
+        let mem = vec![1, 0, 2];
+        let mut exp = vec![2];
+        exp.extend(name("app_init"));
+        exp.extend([0, 0]);
+        exp.extend(name("app_tick"));
+        exp.extend([0, 1]);
+        let mut tick = vec![0, 0x41, 0x00, 0x11, 0x00];
+        tick.extend(index);
+        tick.push(0x0b);
+        let mut code = vec![2, 2, 0, 0x0b, tick.len() as u8];
+        code.extend(tick);
+        module(&[(1, types), (3, funcs), (4, table), (5, mem), (7, exp), (10, code)])
+    }
+
+    #[test]
+    fn a_padded_call_indirect_table_index_is_refused() {
+        // what wasm-ld leaves without --compress-relocations: the engine
+        // reads "zero byte expected" and refuses the module at load
+        let padded = app_calling_indirect(&[0x80, 0x80, 0x80, 0x80, 0x00]);
+        let e = check(&padded, 2).unwrap_err();
+        assert!(e[0].contains("--compress-relocations"), "{:?}", e);
+        check(&app_calling_indirect(&[0x00]), 2).expect("one zero byte passes");
+    }
+
+    #[test]
+    fn an_app_that_asks_must_export_app_on_reply() {
+        let asks = app(&[("tower", "read_now")], 2, &[]);
+        let e = check(&asks, 2).unwrap_err();
+        assert!(e.iter().any(|r| r.contains("exports no app_on_reply")), "{:?}", e);
+        assert!(uses_asks(&asks));
+        assert!(!uses_asks(&app(&[("tower", "tag_get")], 2, &[])));
     }
 
     #[test]

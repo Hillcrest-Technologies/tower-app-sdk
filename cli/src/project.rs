@@ -64,7 +64,10 @@ const PY_LICENSES: &[(&str, &str)] = &[
 
 /// The C build, word for word agent-c/apps-sdk/build.sh's FLAGS (without
 /// its -I, which is the project's here): no libc, no WASI, an 8 KiB stack
-/// and two pages at the start. tests/cli.rs holds the two equal, so the
+/// and two pages at the start. --compress-relocations writes each
+/// call_indirect's table index as the one byte the router's engine reads
+/// (module.rs padded_table_index); without it a function pointer makes a
+/// module the router refuses. tests/cli.rs holds the two equal, so the
 /// committed samples are what `tower-app build` makes of their source.
 /// tower.h's head comment shows the same build, less -fno-builtin and the
 /// --max-memory cap, which change nothing the host checks.
@@ -78,6 +81,7 @@ pub const C_FLAGS: &[&str] = &[
     "-Wl,-z,stack-size=8192",
     "-Wl,--initial-memory=131072",
     "-Wl,--max-memory=4194304",
+    "-Wl,--compress-relocations",
     "-Wl,--strip-all",
 ];
 
@@ -87,6 +91,7 @@ pub const RUST_LINK_ARGS: &[&str] = &[
     "-zstack-size=8192",
     "--initial-memory=131072",
     "--max-memory=4194304",
+    "--compress-relocations",
     "--strip-all",
 ];
 
@@ -484,6 +489,9 @@ pub fn build(dir: &Path) -> Result<(PathBuf, Vec<u8>), Fail> {
             if module::uses_exceptions(&bytes) {
                 println!("{}", module::EXCEPTIONS_NOTE);
             }
+            if module::uses_asks(&bytes) {
+                println!("{}", module::asks_note());
+            }
             Ok((out, bytes))
         }
         Err(why) => {
@@ -530,6 +538,9 @@ pub fn check(dir: &Path) -> Result<(), Fail> {
                 println!("build/app.wasm: {} of {} pages at start - the router takes it", s.start_pages, m.memory_pages);
                 if module::uses_exceptions(&b) {
                     println!("{}", module::EXCEPTIONS_NOTE);
+                }
+                if module::uses_asks(&b) {
+                    println!("{}", module::asks_note());
                 }
             }
             Err(why) => return Err(refused(format!("the router would refuse build/app.wasm:\n  {}", why.join("\n  ")))),

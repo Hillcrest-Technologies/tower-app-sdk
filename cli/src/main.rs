@@ -5,7 +5,7 @@
 //!   tower-app check [DIR]
 //!   tower-app pack  [DIR]
 //!   tower-app run [DIR] [--tags FILE] [--grants FILE] [--hold N] [--ticks N]
-//!                 [--no-build] [--docker]
+//!                 [--no-build] [--docker] [--writes take|ignore|refuse]
 //!   tower-app submit [DIR] [--tower URL] [--no-source]
 //!   tower-app preview                    (a later SDK release)
 //!
@@ -52,7 +52,7 @@ tower-app - make, build, check and pack a Tower App
                          source, its lock file, app.toml, app.wasm and
                          SHA256SUMS - what you submit to Tower
   tower-app run [DIR] [--tags FILE] [--grants FILE] [--hold N] [--ticks N]
-                 [--no-build] [--docker]
+                 [--no-build] [--docker] [--writes take|ignore|refuse]
                          the App under the router's own App host, here: field
                          tags from FILE (default run/tags.csv), grants from
                          FILE (default run/grants.conf); prints what it
@@ -139,7 +139,7 @@ fn cmd_submit(args: &[String]) -> Result<(), Fail> {
 }
 
 fn cmd_run(args: &[String]) -> Result<(), Fail> {
-    let mut o = run::Opts { tags: None, grants: None, hold: 1, ticks: None, build: true, docker: false };
+    let mut o = run::Opts { tags: None, grants: None, hold: 1, ticks: None, build: true, docker: false, writes: run::Writes::Take };
     let mut dir = None;
     let mut it = args.iter();
     let num = |v: Option<&String>, flag: &str| -> Result<u64, Fail> {
@@ -155,6 +155,14 @@ fn cmd_run(args: &[String]) -> Result<(), Fail> {
             "--ticks" => o.ticks = Some(num(it.next(), "--ticks")?),
             "--no-build" => o.build = false,
             "--docker" => o.docker = true,
+            "--writes" => {
+                o.writes = match it.next().map(String::as_str) {
+                    Some("take") => run::Writes::Take,
+                    Some("ignore") => run::Writes::Ignore,
+                    Some("refuse") => run::Writes::Refuse,
+                    _ => return Err(could_not("--writes takes take, ignore or refuse")),
+                }
+            }
             s if s.starts_with('-') => return Err(could_not(format!("run has no option {}", s))),
             s if dir.is_none() => dir = Some(PathBuf::from(s)),
             s => return Err(could_not(format!("run takes one directory, and {} is a second", s))),

@@ -28,6 +28,18 @@
 #define APP_E_BAD_ARG       (-5)
 #define APP_E_RANGE         (-6)
 #define APP_E_TOO_SOON      (-7)
+#define APP_E_FAILED        (-8)
+#define APP_E_NO_ANSWER     (-9)
+
+#define APP_ASK_MS           10000
+#define APP_ASKS_MAX         16
+#define APP_READS_IN_FLIGHT  2
+#define APP_READS_PER_TICK   8
+#define APP_READ_MIN_MS      500
+#define APP_STORE_KEYS       16
+#define APP_STORE_KEY_MAX    31
+#define APP_STORE_SETS       4
+#define APP_STORE_MIN_MS     60000
 
 #define APP_STATE_VERSION    1
 #define APP_STATE_LISTED     12

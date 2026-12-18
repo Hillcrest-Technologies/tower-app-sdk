@@ -12,7 +12,14 @@
  *
  *   clang --target=wasm32-wasip1 -O2 -nostdlib -ffreestanding \
  *         -Wl,--no-entry -Wl,-z,stack-size=8192 \
- *         -Wl,--initial-memory=131072 -Wl,--strip-all -o app.wasm app.c
+ *         -Wl,--initial-memory=131072 -Wl,--compress-relocations \
+ *         -Wl,--strip-all -o app.wasm app.c
+ *
+ * --compress-relocations matters to an App that calls through a function
+ * pointer: without it the linker leaves call_indirect's table index as a
+ * five-byte number, which the router's engine (no reference types) refuses
+ * to load. `tower-app build` passes it, and `tower-app check` refuses a
+ * module built without it.
  *
  * The module must import nothing but these functions (a WASI import, or
  * anything else, is refused when the App loads) and export:
@@ -70,6 +77,8 @@
 #define TOWER_E_BAD_ARG     (-5)   /* not a tag name, or a bad buffer */
 #define TOWER_E_RANGE       (-6)   /* a write outside its allowed range */
 #define TOWER_E_TOO_SOON    (-7)   /* a write inside its min_interval_ms */
+#define TOWER_E_FAILED      (-8)   /* app_on_reply: the module said no */
+#define TOWER_E_NO_ANSWER   (-9)   /* app_on_reply: no answer in 10 s */
 
 /* Log levels. */
 #define TOWER_DEBUG  0
@@ -159,6 +168,78 @@ static inline int tower_strlen(const char *s)
 static inline int tower_write_use(const char *use, double value)
 {
     return tower_write(use, tower_strlen(use), (const char *)0, 0, value);
+}
+
+/* --- asks and the store (api 2; edge-runtime 1.1~beta.8 or newer) ------
+ *
+ * An App that imports any of the four below runs only on a router whose
+ * edge-runtime has them, and Tower installs it only there. An App that
+ * calls read_now or write_req must export
+ *
+ *   void app_on_reply(int ask, int status, double v)
+ *
+ * which the host calls once for every ask, between the App's other calls
+ * and never inside one: status 0 with v the value read (read_now) or read
+ * back (write_req; NaN when the module read nothing back),
+ * TOWER_E_FAILED when the module answered that the read or the write
+ * failed (v the read-back, or NaN), TOWER_E_NO_ANSWER when nothing came
+ * within 10 s. A module that asks and does not export it is refused. */
+
+/* A fresh read of the [[uses]] name `use`, which the Modbus module makes
+ * between its polls: an ask's number > 0, answered in app_on_reply, or
+ * TOWER_E_REFUSED (not a use, a use this router maps to nothing, or no
+ * app_on_reply), TOWER_E_TOO_SOON (this use's read is not answered yet, or
+ * was asked less than 500 ms ago), TOWER_E_FULL (two reads unanswered,
+ * eight this tick, or sixteen asks of every kind) or TOWER_E_BAD_ARG. A
+ * read holds the Modbus module for one transaction - a drive that does
+ * not answer, for its whole timeout - so ask only what you need. Its value
+ * is yours alone: tag_get and app_on_tag go on serving the polls. */
+TOWER_IMPORT(read_now)
+int tower_read_now_n(const char *use, int len);
+
+/* tower_write_use with the Modbus module's answer: the same gates, the
+ * same write log, and an ask's number > 0 that app_on_reply answers with
+ * the module's read-back of the register - or a refusal as
+ * tower_write_use's, or TOWER_E_FULL when sixteen asks are unanswered. */
+TOWER_IMPORT(write_req)
+int tower_write_req_n(const char *use, int len, double value);
+
+/* A number this App stored under `key` (1 to 31 of A-Z a-z 0-9 _ . -): 0
+ * with *out set, or TOWER_E_NONE when it stored none. */
+TOWER_IMPORT(store_get)
+int tower_store_get_n(const char *key, int len, double *out);
+
+/* Store `value` under `key` for every later start of this App - a restart,
+ * a reboot, a new version: it is on the router's storage before this
+ * returns. 0, TOWER_E_FULL (sixteen keys, four changes this tick, or the
+ * storage failed - logged), TOWER_E_TOO_SOON (this key's value changed
+ * less than a minute ago in this run: nothing stored, try again later)
+ * or TOWER_E_BAD_ARG (a bad key, or not a finite number). Storing the
+ * value a key already holds writes nothing and is never too soon, so
+ * calling it every tick costs nothing; a key changes at most once a
+ * minute, so the router's flash is not worn - store a state, not a
+ * measurement. */
+TOWER_IMPORT(store_set)
+int tower_store_set_n(const char *key, int len, double value);
+
+static inline int tower_read_now(const char *use)
+{
+    return tower_read_now_n(use, tower_strlen(use));
+}
+
+static inline int tower_write_req(const char *use, double value)
+{
+    return tower_write_req_n(use, tower_strlen(use), value);
+}
+
+static inline int tower_store_get(const char *key, double *out)
+{
+    return tower_store_get_n(key, tower_strlen(key), out);
+}
+
+static inline int tower_store_set(const char *key, double value)
+{
+    return tower_store_set_n(key, tower_strlen(key), value);
 }
 
 #define TAG_GET(name, out)       tag_get((name), tower_strlen(name), (out))

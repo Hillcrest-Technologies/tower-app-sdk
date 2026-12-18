@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! tower-app: writing a Tower App in Rust, host API version 1.
 //!
-//! The Rust face of `tower.h` (agent-c/apps-sdk/tower.h): the same seven
+//! The Rust face of `tower.h` (agent-c/apps-sdk/tower.h): the same eleven
 //! host functions, imported from module `tower`, with the same numbers -
 //! qualities, refusals and log levels. `tests::numbers_are_tower_h_s` reads
 //! tower.h itself and fails when the two disagree, so the header stays the
@@ -81,8 +81,14 @@ pub enum Error {
     BadArg,
     /// -6: a write outside its allowed range.
     Range,
-    /// -7: a write inside its min_interval_ms.
+    /// -7: a write inside its min_interval_ms, a read_now too soon, or a
+    /// store_set within a minute of that key's last change.
     TooSoon,
+    /// -8 (app_on_reply only): the Modbus module answered that the read or
+    /// the write failed.
+    Failed,
+    /// -9 (app_on_reply only): no answer within 10 s.
+    NoAnswer,
     /// A negative number this crate does not know: a newer host's.
     Other(i32),
 }
@@ -97,6 +103,8 @@ impl Error {
             -5 => Error::BadArg,
             -6 => Error::Range,
             -7 => Error::TooSoon,
+            -8 => Error::Failed,
+            -9 => Error::NoAnswer,
             n => Error::Other(n),
         }
     }
@@ -111,6 +119,8 @@ impl Error {
             Error::BadArg => -5,
             Error::Range => -6,
             Error::TooSoon => -7,
+            Error::Failed => -8,
+            Error::NoAnswer => -9,
             Error::Other(n) => n,
         }
     }
@@ -146,6 +156,11 @@ pub mod sys {
         pub fn config_get(key: *const u8, len: i32, buf: *mut u8, cap: i32) -> i32;
         #[link_name = "write"]
         pub fn tower_write(role: *const u8, rlen: i32, reg: *const u8, reglen: i32, value: f64) -> i32;
+        // The asks and the store (tower.h; edge-runtime 1.1~beta.8 on).
+        pub fn read_now(use_: *const u8, len: i32) -> i32;
+        pub fn write_req(use_: *const u8, len: i32, value: f64) -> i32;
+        pub fn store_get(key: *const u8, len: i32, out: *mut f64) -> i32;
+        pub fn store_set(key: *const u8, len: i32, value: f64) -> i32;
     }
 }
 
@@ -176,6 +191,10 @@ pub mod sys {
         }
     }
     pub unsafe fn tower_write(_: *const u8, _: i32, _: *const u8, _: i32, _: f64) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn read_now(_: *const u8, _: i32) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn write_req(_: *const u8, _: i32, _: f64) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn store_get(_: *const u8, _: i32, _: *mut f64) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn store_set(_: *const u8, _: i32, _: f64) -> i32 { panic!("{}", ONLY) }
 }
 
 fn len_of(s: &str) -> i32 {
@@ -242,6 +261,60 @@ pub fn write(role: &str, register: &str, value: f64) -> Result<(), Error> {
 /// maps to nothing) or Error::BadArg (api 1's form at api 2).
 pub fn write_use(name: &str, value: f64) -> Result<(), Error> {
     let r = unsafe { sys::tower_write(name.as_ptr(), len_of(name), core::ptr::null(), 0, value) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(())
+    }
+}
+
+/// An ask's number: what [`read_now`] and [`write_req`] return, and what
+/// the App's `app_on_reply(ask, status, v)` is handed back with the answer.
+pub type Ask = i32;
+
+/// A fresh read of the `[[uses]]` name `name`, made by the Modbus module
+/// between its polls (tower.h `read_now`; edge-runtime 1.1~beta.8 on). The
+/// App must export `app_on_reply(ask: i32, status: i32, v: f64)`, which the
+/// host calls once with the answer: status 0 and the value read,
+/// [`Error::Failed`] or [`Error::NoAnswer`] as raw numbers.
+pub fn read_now(name: &str) -> Result<Ask, Error> {
+    let r = unsafe { sys::read_now(name.as_ptr(), len_of(name)) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(r)
+    }
+}
+
+/// [`write_use`] with the Modbus module's answer: the same gates and log,
+/// and the module's read-back of the register in `app_on_reply` (tower.h
+/// `write_req`).
+pub fn write_req(name: &str, value: f64) -> Result<Ask, Error> {
+    let r = unsafe { sys::write_req(name.as_ptr(), len_of(name), value) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(r)
+    }
+}
+
+/// A number this App stored under `key`, or None (tower.h `store_get`).
+pub fn store_get(key: &str) -> Result<Option<f64>, Error> {
+    let mut v = 0.0f64;
+    match unsafe { sys::store_get(key.as_ptr(), len_of(key), &mut v) } {
+        0 => Ok(Some(v)),
+        -1 => Ok(None),
+        r => Err(Error::from_raw(r)),
+    }
+}
+
+/// Store `value` under `key` for every later start of this App, a reboot's
+/// included: on the router's storage before this returns (tower.h
+/// `store_set`). The same value again writes nothing; a key's value
+/// changes at most once a minute, a faster change is [`Error::TooSoon`]
+/// and stores nothing.
+pub fn store_set(key: &str, value: f64) -> Result<(), Error> {
+    let r = unsafe { sys::store_set(key.as_ptr(), len_of(key), value) };
     if r < 0 {
         Err(Error::from_raw(r))
     } else {
@@ -466,6 +539,8 @@ mod tests {
         assert_eq!(Error::BadArg.raw(), want("TOWER_E_BAD_ARG"));
         assert_eq!(Error::Range.raw(), want("TOWER_E_RANGE"));
         assert_eq!(Error::TooSoon.raw(), want("TOWER_E_TOO_SOON"));
+        assert_eq!(Error::Failed.raw(), want("TOWER_E_FAILED"));
+        assert_eq!(Error::NoAnswer.raw(), want("TOWER_E_NO_ANSWER"));
         assert_eq!(Level::Debug as i32, want("TOWER_DEBUG"));
         assert_eq!(Level::Info as i32, want("TOWER_INFO"));
         assert_eq!(Level::Warn as i32, want("TOWER_WARN"));
@@ -512,7 +587,7 @@ mod tests {
 
     #[test]
     fn errors_round_trip() {
-        for n in -8..0 {
+        for n in -10..0 {
             assert_eq!(Error::from_raw(n).raw(), n);
         }
     }

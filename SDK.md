@@ -12,6 +12,7 @@ manifest rules cannot drift from what a router runs.
 | `examples/` | `pump_guard.c` (the first sample) and `tank-alarm/` (a project: thresholds from `[config]`), each with its committed module |
 | `python/` | what a Python App is linked from: `build.sh` builds MicroPython 1.26.1 (pinned by digest) for wasm32 with `tower_py.c`, the `tower` module, and `mpy-cross`; `licenses/` is what every Python App carries |
 | `docker/` | the SDK's image: wasi-sdk 34, Rust with the wasm32 target, the SDK's MicroPython (`/opt/tower-py`), `tower-app`, and the router's bus and App host built for Linux |
+| `.github/workflows/` | `app.yml`, the workflow an App's GitHub repository calls to build, check, test, run and submit it (docs/ci.md), and `sdk-image.yml`, which copies the SDK image to the organisation's GitHub registry for it. They run on the mirror; in this repository they are files |
 | `LICENSE`, `NOTICE` | the SDK is licensed under the Apache License 2.0, Copyright 2026 Hillcrest. The files `tower-app new` copies into a project (`tower.h`, the `tower-app` crate) say so in their first line; a partner's own source is theirs |
 | `build.sh` | builds every committed module - the samples and `../tests/apps/` - with wasi-sdk 34, or `--check`s them |
 
@@ -79,11 +80,13 @@ Exit codes: 0 done, 1 refused, 2 could not.
   cell a number, `null` or text, with an optional `@stale` or `@bad`; a first column
   `t_ms` makes it a replay, each row at its own time. It prints what the App publishes,
   its log lines and every write it asks for - refused with the host's sentence, or sent
-  and answered by a stand-in for the Modbus module that writes nothing. Grants are
+  and answered by a stand-in for the Modbus module, which holds the rows' values,
+  answers a fresh read with them and takes, ignores or refuses a write (`--writes
+  take|ignore|refuse`, take by default); nothing reaches a drive. Grants are
   `[[app]]` sections in runtime.conf's format (`run/grants.conf` by default); `[config]`
   values are app.toml's. Where the host cannot run (macOS, Windows, or Linux without
   the binaries) it runs inside the SDK's image, `tower-app-sdk:<version>`, which is built
-  once with `docker build -t tower-app-sdk:0.2.0 -f agent-c/apps-sdk/docker/Dockerfile .`
+  once with `docker build -t tower-app-sdk:0.3.0 -f agent-c/apps-sdk/docker/Dockerfile .`
   from the repository's root.
 
   A tags file for tank-alarm, and a grants file for an App that writes:

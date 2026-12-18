@@ -1,0 +1,92 @@
+# Put the SDK image in this organisation's GitHub registry, so App
+# repositories' CI (app.yml) can run in it.
+#
+# WHY HERE AND NOT A PUSH FROM WHERE THE IMAGE IS BUILT: Hillcrest builds the
+# image (docker/Dockerfile) where the SDK is developed, beside the router
+# software it holds, and keeps it in a private registry. Copying it from
+# here needs one read-only credential for that registry; pushing it from
+# there would need a GitHub token that can write packages. The write side
+# here is this run's own GITHUB_TOKEN, which lasts one run.
+#
+# What it does: reads the SDK version from cli/Cargo.toml - the image's tag -
+# and copies SDK_IMAGE_SOURCE:<version> to
+# ghcr.io/<this organisation>/tower-app-sdk:<version> unless that tag is
+# already there. A version is never copied over: the image for a version is
+# fixed once published. It runs on every push to main (the SDK changed), daily
+# (the image is published at the source some time after the SDK changes), and
+# by hand.
+#
+# Configuration, set once in this repository's settings: the variable
+# SDK_IMAGE_SOURCE (the private image's name without a tag), the variable
+# SDK_IMAGE_SOURCE_USER and the secret SDK_IMAGE_SOURCE_TOKEN (a read-only
+# registry credential for it). Without them the run fails, saying so.
+#
+# BOUNDARY: a version not yet published at the source is a notice, not a
+# failure - the next day's run copies it. A new package is private to the
+# organisation until it is made public, so an App repository outside the
+# organisation cannot pull it until then.
+name: SDK image
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: sdk-image
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy tower-app-sdk:<version> unless it is there
+        env:
+          SOURCE: ${{ vars.SDK_IMAGE_SOURCE }}
+          SOURCE_USER: ${{ vars.SDK_IMAGE_SOURCE_USER }}
+          SOURCE_TOKEN: ${{ secrets.SDK_IMAGE_SOURCE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' cli/Cargo.toml | head -1)
+          [ -n "$version" ] || { echo "::error::no version in cli/Cargo.toml"; exit 1; }
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          dest="ghcr.io/$owner/tower-app-sdk:$version"
+          dest_creds="$GITHUB_ACTOR:$GH_TOKEN"
+
+          # Three answers, not two: there, absent ("manifest unknown"), or a
+          # registry that did not answer - which fails rather than copy over
+          # a version it could not see.
+          if skopeo inspect --creds "$dest_creds" --format '{{.Digest}}' "docker://$dest" > digest 2> inspect.err; then
+            echo "$dest is already published ($(cat digest)) - nothing to do"
+            exit 0
+          fi
+          if ! grep -qi 'manifest unknown' inspect.err; then
+            echo "::error::could not tell whether $dest exists, so nothing was copied: $(cat inspect.err)"
+            exit 1
+          fi
+
+          if [ -z "$SOURCE" ] || [ -z "$SOURCE_USER" ] || [ -z "$SOURCE_TOKEN" ]; then
+            echo "::error::SDK_IMAGE_SOURCE, SDK_IMAGE_SOURCE_USER or SDK_IMAGE_SOURCE_TOKEN is not set in this repository - nothing copied"
+            exit 1
+          fi
+          src="$SOURCE:$version"
+          src_creds="$SOURCE_USER:$SOURCE_TOKEN"
+          if ! skopeo inspect --creds "$src_creds" --format '{{.Digest}}' "docker://$src" > digest 2> inspect.err; then
+            if grep -qi 'manifest unknown' inspect.err; then
+              echo "::notice::tower-app-sdk:$version is not published at the source yet - the next run copies it"
+              exit 0
+            fi
+            echo "::error::could not read tower-app-sdk:$version at the source: $(cat inspect.err)"
+            exit 1
+          fi
+          skopeo copy --all --src-creds "$src_creds" --dest-creds "$dest_creds" "docker://$src" "docker://$dest"
+          echo "Published $dest from digest $(cat digest)"

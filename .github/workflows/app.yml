@@ -1,0 +1,166 @@
+# Build, check, test, run and submit a Tower App from its own repository.
+#
+# An App repository calls this workflow with a few lines of its own (the
+# "Publish from CI" page shows them). On a pull request or a branch push it
+# builds the App, checks it with the router's own parser, runs the App's
+# tests and `tower-app run`, and keeps the bundle `tower-app pack` writes as
+# an artifact, so a reviewer can download exactly what would be sent. On a
+# tag v<version> it does the same, then `tower-app submit`s that version to
+# Tower, where it waits in the review queue like every other version: a
+# person still decides whether it goes in the catalog.
+#
+# WHY A CONTAINER: every step runs in the SDK image, the same image Tower's
+# App builder builds the submitted source in, so a toolchain difference
+# between CI and Tower cannot pass here and fail there. sdk-image.yml copies
+# that image to this organisation's GitHub registry; `sdk-version` picks the
+# tag, and it should be the SDK version the App is written against.
+#
+# THE KEY: the TOWER_PARTNER_KEY secret is a key made on My Apps. It reaches
+# `tower-app submit` as TOWER_APP_KEY in the environment of that one step,
+# and submit hands it to curl on its standard input - never on a command
+# line. GitHub masks it in the log.
+#
+# BOUNDARY: this proves the App builds and runs under the router's host on
+# the runner's machine (x86-64), not on a router. A tag whose name is not
+# v<app.toml's version> is refused before anything is sent. A version Tower
+# already has is refused by Tower (exit 1), never overwritten.
+name: Tower App
+
+on:
+  workflow_call:
+    inputs:
+      sdk-version:
+        description: The SDK version the App is built with (the image's tag), for example 0.3.0.
+        type: string
+        required: true
+      directory:
+        description: The App's directory in the repository, where app.toml is.
+        type: string
+        default: "."
+      test:
+        description: The App's own tests, a shell command run in the App's directory (for example "cargo test"). Empty runs none.
+        type: string
+        default: ""
+      run:
+        description: Run the App under the router's host with `tower-app run`.
+        type: boolean
+        default: true
+      run-args:
+        description: Arguments for `tower-app run`, for example "--hold 2". Without run/tags.csv, --tags or --ticks, the run is 30 ticks.
+        type: string
+        default: ""
+      tower-url:
+        description: Tower's address, https://..., for `tower-app submit` on a v* tag.
+        type: string
+        default: ""
+      image:
+        description: Another SDK image to use instead of this organisation's tower-app-sdk:<sdk-version>.
+        type: string
+        default: ""
+    secrets:
+      TOWER_PARTNER_KEY:
+        description: A key made on My Apps in Tower. Needed on a v* tag only.
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  check:
+    name: Build, check, test and run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: ${{ inputs.image || format('ghcr.io/hillcrest-technologies/tower-app-sdk:{0}', inputs.sdk-version) }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: tower-app version
+        run: tower-app --version
+      - name: Build
+        run: tower-app build
+      - name: Check
+        run: tower-app check
+      - name: The App's tests
+        if: inputs.test != ''
+        env:
+          APP_TEST: ${{ inputs.test }}
+        run: bash -eo pipefail -c "$APP_TEST"
+      - name: Run under the router's host
+        if: inputs.run
+        env:
+          RUN_ARGS: ${{ inputs.run-args }}
+        run: |
+          set -eu
+          # A run with no tags file and no --ticks has nothing to end it.
+          case " $RUN_ARGS " in
+            *" --tags "*|*" --ticks "*) extra= ;;
+            *) if [ -f run/tags.csv ]; then extra=; else extra="--ticks 30"; fi ;;
+          esac
+          # shellcheck disable=SC2086 - the arguments are meant to split
+          tower-app run --no-build $RUN_ARGS $extra
+      - name: Pack
+        run: tower-app pack
+      - name: Keep the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-bundle
+          path: ${{ inputs.directory }}/dist/*.tar.gz
+          if-no-files-found: error
+
+  submit:
+    name: Submit to Tower
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ${{ inputs.image || format('ghcr.io/hillcrest-technologies/tower-app-sdk:{0}', inputs.sdk-version) }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names app.toml's version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          # The top-level version line as TOML writes it: blanks around it and
+          # a "# ..." tail allowed, CRs dropped, nothing past the first table.
+          version=$(awk '
+            { sub(/\r$/, "") }
+            /^[[:space:]]*\[/ { exit }
+            /^[[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*(#.*)?$/ {
+              s = $0; sub(/^[^"]*"/, "", s); sub(/".*$/, "", s); print s; exit
+            }' app.toml)
+          if [ -z "$version" ]; then
+            echo "::error::app.toml has no version line"; exit 1
+          fi
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::the tag $TAG is not v$version, app.toml's version - nothing was sent"; exit 1
+          fi
+      - name: Submit
+        env:
+          TOWER_APP_KEY: ${{ secrets.TOWER_PARTNER_KEY }}
+          TOWER_APP_URL: ${{ inputs.tower-url }}
+        run: |
+          set -eu
+          if [ -z "$TOWER_APP_URL" ]; then
+            echo "::error::no tower-url: pass Tower's address (https://...) to this workflow"; exit 1
+          fi
+          if [ -z "$TOWER_APP_KEY" ]; then
+            echo "::error::no TOWER_PARTNER_KEY secret: make a key on My Apps in Tower and add it to this repository's (or the organisation's) secrets"; exit 1
+          fi
+          tower-app submit

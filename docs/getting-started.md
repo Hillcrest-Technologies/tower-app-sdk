@@ -19,7 +19,7 @@ router host `run` needs. Everything below
 works the same inside it:
 
 ```sh
-docker run --rm -it -v "$PWD:/work" -w /work tower-app-sdk:0.2.0 bash
+docker run --rm -it -v "$PWD:/work" -w /work tower-app-sdk:0.3.0 bash
 ```
 
 On Linux, run it as yourself, so that what `tower-app new` and `build` write in your project
@@ -27,7 +27,7 @@ is yours and not root's (`tower-app run` does the same):
 
 ```sh
 docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home tower-app-sdk:0.2.0 bash
+  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home tower-app-sdk:0.3.0 bash
 ```
 
 On macOS and Windows, `tower-app run` uses that image by itself when Docker is installed

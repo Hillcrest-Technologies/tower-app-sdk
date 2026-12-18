@@ -62,3 +62,5 @@ nav:
       - Samples: samples.md
   - Shipping:
       - Packing and submitting: packing.md
+      - Publish from CI: ci.md
+  - Changelog: changelog.md

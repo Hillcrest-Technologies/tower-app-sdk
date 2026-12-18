@@ -42,7 +42,8 @@ DIGESTS="$TESTS/wasm/SOURCES.sha256"
 # manifest is the module's whole start and any growth is the App asking.
 FLAGS="--target=wasm32-wasip1 -O2 -nostdlib -ffreestanding -fno-builtin
        -Wl,--no-entry -Wl,-z,stack-size=8192 -Wl,--initial-memory=131072
-       -Wl,--max-memory=4194304 -Wl,--strip-all -I$HERE"
+       -Wl,--max-memory=4194304 -Wl,--compress-relocations -Wl,--strip-all
+       -I$HERE"
 
 # A Python App's link, word for word cli/src/project.rs's PY_LINK_FLAGS (a
 # test there holds the two equal); the memory flags come from each App's
@@ -69,6 +70,8 @@ APPS=(
     "writer:$TESTS/src/writer.c:"
     "rewriter:$TESTS/src/rewriter.c:"
     "named:$TESTS/src/named.c:"
+    "asker:$TESTS/src/asker.c:"
+    "asker-mute:$TESTS/src/asker.c:-DNO_ON_REPLY"
     "jumper:$TESTS/src/jumper.c:-mllvm -wasm-enable-sjlj -lsetjmp"
     "wasi:$TESTS/src/refused.c:-DUSES_WASI"
     "noinit:$TESTS/src/refused.c:-DNO_INIT"

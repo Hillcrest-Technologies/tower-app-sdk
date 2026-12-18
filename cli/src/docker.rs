@@ -61,6 +61,8 @@ fn passed_args(dir: &Path, o: &Opts) -> Result<Vec<String>, Fail> {
     if !o.build {
         out.push("--no-build".into());
     }
+    out.push("--writes".into());
+    out.push(o.writes.word().into());
     Ok(out)
 }
 

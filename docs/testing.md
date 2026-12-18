@@ -1,15 +1,24 @@
 # Testing with run
 
+!!! info "Changed in SDK 0.3.0"
+    The stand-in's answers to `read_now` and `--writes` came with `tower-app` 0.3.0
+    ([Changelog](changelog.md#030-2026-12-17)).
+
 `tower-app run` runs your App on your computer under **the router's own runtime and App host**,
 not a simulation of them: the same sandbox, the same limits, the same answers to every call.
 What it replaces is the field. The values come from a file you write, and the equipment is a
-stand-in that writes nothing.
+stand-in: it holds the values your file gives it, answers `read_now` with them, and takes
+each write (`--writes take`, the default: it reads back what was written, and the next
+row that changes that tag moves it again), ignores it (`--writes ignore`: it answers and
+reads back the value it held, a drive that did not move) or refuses it (`--writes
+refuse`). Nothing reaches a drive, a port or a network.
 
 ```sh
 tower-app run                       # build, then run with run/tags.csv and run/grants.conf
 tower-app run --tags my-day.csv     # another tags file
 tower-app run --hold 3 --ticks 40   # each row for three ticks; stop 40 ticks in
 tower-app run --no-build            # run build/app.wasm as it is
+tower-app run --writes ignore       # a drive that answers each write and does not move
 ```
 
 On macOS and Windows, and on Linux without the host installed, `run` runs inside the SDK's
@@ -42,7 +51,8 @@ tower-app run: tank-alarm 2.0.0, tick 1000 ms, grants run/grants.conf
 - **log**: your App's log lines.
 - **host**: what the App host says about your App: started, refused, ended, and why.
 - **write**: every write your App asks for, **REFUSED** with the router's reason, or
-  **sent**, then answered by the stand-in, which writes nothing.
+  **sent**, then answered by the stand-in, as `--writes` says.
+- **modbus**: each read and write the stand-in answered, and what it answered.
 
 The summary folds each tag's values so you can compare a run with what you expected at a
 glance.

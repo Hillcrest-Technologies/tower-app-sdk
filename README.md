@@ -29,6 +29,14 @@ App host built for this machine (`TOWER_RUNTIME_DIR`), which are not part of thi
 `build.sh` and `docker/` are kept as the SDK has them and expect the development repository's
 layout; they do not run from this tree.
 
+## CI for App repositories
+
+`.github/workflows/app.yml` is a workflow an App's own repository calls: it builds, checks,
+tests and runs the App in the SDK image and, on a tag `v<version>`, submits it to Tower
+(`docs/ci.md`). `.github/workflows/sdk-image.yml` keeps that image in this organisation's
+GitHub registry as `tower-app-sdk:<version>`; it needs the repository variables
+`SDK_IMAGE_SOURCE` and `SDK_IMAGE_SOURCE_USER` and the secret `SDK_IMAGE_SOURCE_TOKEN`.
+
 ## License
 
 Apache License 2.0 - see `LICENSE` and `NOTICE`. The files `tower-app new` copies into a

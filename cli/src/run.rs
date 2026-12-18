@@ -14,9 +14,13 @@
 //!   - prints every tag.app.<name>.> publish, every log line the host
 //!     writes for the App, and every record on rt.apps.<name>.write: each
 //!     write the App asked for, refused with the host's sentence or sent;
-//!   - stands in for the Modbus module on rt.modbus.*.write, answering
-//!     every write the host sent with "nothing written". Nothing reaches a
-//!     drive, a port or a network: the bus listens on 127.0.0.1 only.
+//!   - stands in for the Modbus module on rt.modbus.<key>.read and .write,
+//!     over a field of its own: the tags the rows published, by the
+//!     module's names (<key>.<register>). A read answers the field's value
+//!     of that register now; a write is taken, ignored or refused as
+//!     --writes says (Writes), and a taken one is published as the next
+//!     poll would publish it. Nothing reaches a drive, a port or a
+//!     network: the bus listens on 127.0.0.1 only.
 //!
 //! Grants are a runtime.conf fragment of [[app]] sections (apps_grants.c's
 //! format), handed to the host with --grants; the App's [config] values
@@ -48,6 +52,28 @@ pub struct Opts {
     pub ticks: Option<u64>,
     pub build: bool,
     pub docker: bool,
+    pub writes: Writes,
+}
+
+/// What the Modbus module's stand-in does with a write (--writes): take it
+/// - read back the value written, which the field then holds until a row
+/// says otherwise -, ignore it - read back what the field held before, a
+/// drive that answered and did not move -, or refuse it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Writes {
+    Take,
+    Ignore,
+    Refuse,
+}
+
+impl Writes {
+    pub fn word(self) -> &'static str {
+        match self {
+            Writes::Take => "take",
+            Writes::Ignore => "ignore",
+            Writes::Refuse => "refuse",
+        }
+    }
 }
 
 // --- the tags file ----------------------------------------------------------
@@ -395,10 +421,23 @@ fn shown_write(data: &[u8]) -> (String, &'static str) {
     match s("verdict") {
         "refused" => (format!("{}  REFUSED: {}", if what.is_empty() { "(a write)".into() } else { what }, s("why")), "refused"),
         "sent" => (format!("{}  sent by the host (id {})", what, s("id")), "sent"),
-        "answered" => (
-            format!("id {}  answered by tower-app's stand-in module: nothing was written", s("id")),
-            "answered",
-        ),
+        "answered" => {
+            // The module's reply, as the host logged it: the stand-in's
+            // (stand_in), so what it says is what --writes made it say.
+            let rp = r.get("reply");
+            let said = match rp.and_then(|x| x.get("ok")).and_then(|x| x.as_bool()) {
+                Some(true) => match rp.and_then(|x| x.get("readback")) {
+                    Some(b) => format!("ok, read back {}", b),
+                    None => "ok".to_string(),
+                },
+                Some(false) => format!(
+                    "failed: {}",
+                    rp.and_then(|x| x.get("detail")).and_then(|x| x.as_str()).unwrap_or("")
+                ),
+                None => "no reply the host could read".to_string(),
+            };
+            (format!("id {}  answered by tower-app's stand-in module: {}", s("id"), said), "answered")
+        }
         v => (format!("{} {}", v, String::from_utf8_lossy(data)), "other"),
     }
 }
@@ -475,13 +514,38 @@ fn drive(
     );
     bus.send(sub.as_bytes()).map_err(|e| could_not(e.to_string()))?;
 
+    // The stand-in's field: each tag's value as the rows and the taken
+    // writes left it.
+    let field: std::cell::RefCell<BTreeMap<String, serde_json::Value>> = Default::default();
+    let rowed: std::cell::RefCell<BTreeMap<String, serde_json::Value>> = Default::default();
     let t0 = Instant::now();
     let say = |what: &str, text: &str| println!("{:>8.3}s  {:<8} {}", t0.elapsed().as_secs_f64(), what, text);
     let publish_row = |r: &Row| {
-        for (tag, rec, _) in &r.cells {
-            let _ = bus.publish(&format!("tag.{}", tag), None, rec.as_bytes());
+        // A row moves the stand-in's field where its value differs from
+        // the row before's: a taken write holds until a row says
+        // otherwise, not until a row says the same again. Where it holds,
+        // the tag carries the field's value, as a router's poll after the
+        // write does, so tag_get and read_now agree (MR !836 review 2).
+        let mut shown = Vec::new();
+        for (tag, rec, s) in &r.cells {
+            let mut j = serde_json::from_str::<serde_json::Value>(rec).ok();
+            let v = j.as_ref().and_then(|j| j.get("v").cloned()).unwrap_or(serde_json::Value::Null);
+            let mut body = rec.clone();
+            let mut said = format!("{} = {}", tag, s);
+            if rowed.borrow().get(tag) != Some(&v) {
+                field.borrow_mut().insert(tag.clone(), v.clone());
+                rowed.borrow_mut().insert(tag.clone(), v);
+            } else if let (Some(held), Some(o)) = (
+                field.borrow().get(tag).filter(|h| **h != v).cloned(),
+                j.as_mut().and_then(|j| j.as_object_mut()),
+            ) {
+                said = format!("{} = {} (the row repeats {}, so the taken write holds)", tag, held, s);
+                o.insert("v".to_string(), held);
+                body = serde_json::Value::Object(o.clone()).to_string();
+            }
+            let _ = bus.publish(&format!("tag.{}", tag), None, body.as_bytes());
+            shown.push(said);
         }
-        let shown: Vec<String> = r.cells.iter().map(|(t, _, s)| format!("{} = {}", t, s)).collect();
         if !shown.is_empty() {
             say("tags", &shown.join(", "));
         }
@@ -637,14 +701,16 @@ fn drive(
                         _ => {}
                     }
                     say("write", &line);
-                } else if subject.starts_with("rt.modbus.") && subject.ends_with(".write") {
-                    // The Modbus module's stand-in: nothing is written.
+                } else if subject.starts_with("rt.modbus.") && (subject.ends_with(".write") || subject.ends_with(".read")) {
+                    let (answer, shown, poll) = stand_in(&subject, &data, o.writes, &field);
+                    say("modbus", &shown);
                     if let Some(r) = reply {
-                        let _ = bus.publish(
-                            &r,
-                            None,
-                            b"{\"ok\":false,\"why\":\"tower-app run: no Modbus module here, nothing was written\"}",
-                        );
+                        let _ = bus.publish(&r, None, answer.as_bytes());
+                    }
+                    if let Some((tag, v)) = poll {
+                        let rec = format!("{{\"v\":{},\"q\":\"good\",\"src\":\"tower-app\"}}", v);
+                        let _ = bus.publish(&format!("tag.{}", tag), None, rec.as_bytes());
+                        say("tags", &format!("{} = {} (the write, as the next poll)", tag, v));
                     }
                 }
             }
@@ -769,6 +835,65 @@ fn drive(
     Ok(())
 }
 
+/// The Modbus module's stand-in: rt.modbus.<key>.read or .write with a
+/// body naming a register, against `field`. Its answer in the module's
+/// shape (serve.c: "ok", a read's "value", a write's "readback",
+/// "detail"), the line to print, and a taken write's tag and value to
+/// publish.
+fn stand_in(
+    subject: &str,
+    data: &[u8],
+    writes: Writes,
+    field: &std::cell::RefCell<BTreeMap<String, serde_json::Value>>,
+) -> (String, String, Option<(String, String)>) {
+    let rest = &subject["rt.modbus.".len()..];
+    let (key, verb) = rest.rsplit_once('.').unwrap_or((rest, ""));
+    let body: serde_json::Value = serde_json::from_slice(data).unwrap_or(serde_json::Value::Null);
+    let name = body.get("name").and_then(|n| n.as_str()).unwrap_or("");
+    let tag = format!("{}.{}", key, name);
+    let said = |s: &str| serde_json::to_string(s).unwrap();
+    let held = field.borrow().get(&tag).cloned();
+    if verb == "read" {
+        return match held {
+            Some(v) if !name.is_empty() => (
+                format!("{{\"ok\":true,\"name\":{},\"value\":{}}}", said(name), v),
+                format!("read {} = {} (tower-app's stand-in module)", tag, v),
+                None,
+            ),
+            _ => (
+                format!("{{\"ok\":false,\"detail\":{}}}", said(&format!("tower-app run: no row has published {}", tag))),
+                format!("read {}: no row has published it, so the stand-in answers that it failed", tag),
+                None,
+            ),
+        };
+    }
+    let value = body.get("value").cloned().unwrap_or(serde_json::Value::Null);
+    let id = body.get("id").and_then(|n| n.as_str()).unwrap_or("");
+    match writes {
+        Writes::Refuse => (
+            format!("{{\"ok\":false,\"name\":{},\"detail\":\"tower-app run --writes refuse: the stand-in refused it\"}}", said(name)),
+            format!("id {}  {} = {} refused by tower-app's stand-in module (--writes refuse)", id, tag, value),
+            None,
+        ),
+        Writes::Ignore => {
+            let back = held.unwrap_or(serde_json::Value::Null);
+            (
+                format!("{{\"ok\":true,\"name\":{},\"detail\":\"\",\"readback\":{}}}", said(name), back),
+                format!("id {}  {} = {} answered by tower-app's stand-in module, which did not move: read back {} (--writes ignore)", id, tag, value, back),
+                None,
+            )
+        }
+        Writes::Take => {
+            field.borrow_mut().insert(tag.clone(), value.clone());
+            (
+                format!("{{\"ok\":true,\"name\":{},\"detail\":\"\",\"readback\":{}}}", said(name), value),
+                format!("id {}  {} = {} taken by tower-app's stand-in module: read back {}", id, tag, value, value),
+                Some((tag, value.to_string())),
+            )
+        }
+    }
+}
+
 fn summary(m: &manifest::Summary, h: &BTreeMap<String, Vec<String>>, sent: usize, refused_n: usize, rows: usize, played: usize) {
     println!("--- {} published (each value in order, repeats folded):", m.name);
     if h.is_empty() {
@@ -818,6 +943,32 @@ mod tests {
     }
 
     /// Quoted fields keep their commas and lose their quotes (review #4).
+    /// The Modbus module's stand-in answers in serve.c's shape: a read with
+    /// the field's value, a taken write with its read-back (which the field
+    /// then holds), an ignored one with what the field held, a refused one
+    /// with ok false.
+    #[test]
+    fn the_stand_in_reads_and_writes_its_field() {
+        let field: std::cell::RefCell<BTreeMap<String, serde_json::Value>> = Default::default();
+        field.borrow_mut().insert("vfd1.freq".into(), serde_json::json!(40));
+        let read = |f: &std::cell::RefCell<BTreeMap<String, serde_json::Value>>, name: &str| {
+            let (a, _, _) = stand_in("rt.modbus.vfd1.read", format!("{{\"name\":\"{}\"}}", name).as_bytes(), Writes::Take, f);
+            serde_json::from_str::<serde_json::Value>(&a).unwrap()
+        };
+        assert_eq!(read(&field, "freq")["value"], 40);
+        assert_eq!(read(&field, "nope")["ok"], false);
+        let w = br#"{"name":"freq","id":"7","from":"app:x","value":45}"#;
+        let (a, _, poll) = stand_in("rt.modbus.vfd1.write", w, Writes::Ignore, &field);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&a).unwrap()["readback"], 40);
+        assert!(poll.is_none());
+        let (a, _, _) = stand_in("rt.modbus.vfd1.write", w, Writes::Refuse, &field);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&a).unwrap()["ok"], false);
+        let (a, _, poll) = stand_in("rt.modbus.vfd1.write", w, Writes::Take, &field);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&a).unwrap()["readback"], 45);
+        assert_eq!(poll, Some(("vfd1.freq".to_string(), "45".to_string())));
+        assert_eq!(read(&field, "freq")["value"], 45);
+    }
+
     #[test]
     fn csv_quoting() {
         let f = split_csv(" \"pump,offline\" , 3 ,\"say \"\"hi\"\"\"@bad,").unwrap();

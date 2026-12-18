@@ -350,7 +350,8 @@ const WRITER: &str = "name = \"writer\"\nversion = \"1\"\napi = 1\nmemory_pages 
 /// The writer test App (agent-c/tests/apps/src/writer.c) asks the host's
 /// write gates on its first ticks: every refusal is shown with the host's
 /// sentence, every write the grant allows is sent, and the stand-in module
-/// answers it without writing anything.
+/// takes it (`--writes take`, the default): it reads the value back and
+/// shows it as the next poll.
 #[test]
 fn writes_show_refused_and_sent() {
     let Some(rt) = have_host() else { return };
@@ -363,9 +364,77 @@ fn writes_show_refused_and_sent() {
     assert!(out.contains("write    pump:P.Speed = 5  REFUSED: runtime.conf grants this App no pump:P.Speed"), "{}", out);
     assert!(out.contains("write    drive:VSD.Freq = 70 on vsd1  REFUSED: 70 is outside 30 to 60"), "{}", out);
     assert!(out.contains("write    drive:VSD.Freq = 45 on vsd1  sent by the host"), "{}", out);
-    assert!(out.contains("answered by tower-app's stand-in module: nothing was written"), "{}", out);
+    assert!(out.contains("vsd1.VSD.Freq = 45 taken by tower-app's stand-in module: read back 45"), "{}", out);
+    assert!(out.contains("tags     vsd1.VSD.Freq = 45 (the write, as the next poll)"), "{}", out);
     assert_eq!(folded(&out, "app.writer.rc.not_granted"), "-2", "{}", out);
     assert_eq!(folded(&out, "app.writer.rc.sent"), "0", "{}", out);
+}
+
+/// A taken write, then a row that repeats the row before: the field holds
+/// the write, and the App's tag_get reads what its read_now is answered,
+/// as on a router, whose poll after the write publishes what the drive
+/// holds (MR !836 review 2). A Rust App built here with the tower-app crate.
+#[test]
+fn a_taken_write_holds_for_tag_get_as_for_read_now() {
+    let Some(rt) = have_host() else { return };
+    if !Command::new("rustc")
+        .args(["--print", "target-libdir", "--target", "wasm32-unknown-unknown"])
+        .output()
+        .map(|o| o.status.success() && Path::new(String::from_utf8_lossy(&o.stdout).trim()).is_dir())
+        .unwrap_or(false)
+    {
+        let req = std::env::var("TOWER_APP_TEST_REQUIRE").unwrap_or_default();
+        assert!(!req.split(',').any(|k| k.trim() == "rust"), "TOWER_APP_TEST_REQUIRE names rust and there is no wasm32 target");
+        eprintln!("SKIPPED: no wasm32-unknown-unknown target here");
+        return;
+    }
+    let d = std::env::temp_dir().join(format!("tower-app-run-test-{}-held", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    let o = Command::new(BIN).current_dir(&d).args(["new", "held", "--lang", "rust"]).output().unwrap();
+    assert!(o.status.success(), "{}", says(&o));
+    let p = d.join("held");
+    fs::write(
+        p.join("app.toml"),
+        "name = \"held\"\nversion = \"0.1.0\"\napi = 2\nmemory_pages = 2\ntick_ms = 100\n\
+         [[equipment]]\nkey = \"drive\"\nlabel = \"Drive\"\n\
+         [[uses]]\nname = \"speed_set\"\nlabel = \"Speed\"\nequipment = \"drive\"\naccess = \"write\"\nmin = 30\nmax = 60\n\
+         [[uses]]\nname = \"freq\"\nlabel = \"Frequency\"\nequipment = \"drive\"\naccess = \"read\"\n",
+    )
+    .unwrap();
+    // Tick 1 writes 45 (the field takes it); rows hold 40 the whole run, so
+    // every row after the first repeats the one before. Tick 6, three rows
+    // on, publishes tag_get's value and asks read_now, whose answer it
+    // publishes too.
+    fs::write(
+        p.join("src/lib.rs"),
+        "#![no_std]\nuse core::cell::Cell;\nuse tower_app::{read_now, tag_get, tag_publish, write_use, Quality};\n\
+         struct T(Cell<u32>);\nunsafe impl Sync for T {}\nstatic N: T = T(Cell::new(0));\n\
+         #[no_mangle]\npub extern \"C\" fn app_init() {}\n\
+         #[no_mangle]\npub extern \"C\" fn app_on_reply(_ask: i32, status: i32, v: f64) {\n\
+             let _ = tag_publish(\"app.held.read_now\", if status == 0 { v } else { status as f64 }, Quality::Good);\n}\n\
+         #[no_mangle]\npub extern \"C\" fn app_tick() {\n    N.0.set(N.0.get() + 1);\n\
+             if N.0.get() == 1 { let _ = write_use(\"speed_set\", 45.0); }\n\
+             if N.0.get() == 6 {\n\
+                 let v = match tag_get(\"freq\") { Ok((v, _)) => v, Err(e) => e.raw() as f64 };\n\
+                 let _ = tag_publish(\"app.held.tag_get\", v, Quality::Good);\n\
+                 let _ = read_now(\"freq\");\n    }\n}\n",
+    )
+    .unwrap();
+    fs::create_dir_all(p.join("run")).unwrap();
+    fs::write(
+        p.join("run/grants.conf"),
+        "[[app]]\nname = \"held\"\nversion = \"0.1.0\"\nroles = [\"drive=vsd1\"]\n\
+         uses = [\"speed_set:VSD.Freq:35:55:\", \"freq:VSD.Freq:::\"]\n",
+    )
+    .unwrap();
+    fs::write(p.join("run/tags.csv"), "vsd1.VSD.Freq\n40\n40\n40\n40\n40\n40\n40\n40\n40\n40\n").unwrap();
+    let o = run(&p, &rt, &["--ticks", "10", "--hold", "1"]);
+    let out = says(&o);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    assert!(out.contains("taken by tower-app's stand-in module: read back 45"), "{}", out);
+    assert_eq!(folded(&out, "app.held.tag_get"), "45", "{}", out);
+    assert_eq!(folded(&out, "app.held.read_now"), "45", "{}", out);
 }
 
 /// No grants file: the host gives the App no write at all, and says so.

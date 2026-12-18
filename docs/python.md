@@ -1,5 +1,9 @@
 # Python Apps
 
+!!! info "Since SDK 0.2.0"
+    Python Apps came with `tower-app` 0.2.0 and need edge-runtime 1.1~beta.2 or newer on the
+    router ([Changelog](changelog.md#020-2026-12-12)).
+
 A Python App is one file, `app.py`, run by the MicroPython 1.26.1 interpreter that the SDK
 links into the App. The router runs a Python App the same way it runs a C or Rust App: as one
 WebAssembly module, `app.wasm`, held to the same [limits](limits.md) and the same
@@ -41,6 +45,9 @@ Python: the compiler is not inside the App.
 
 The qualities are `tower.GOOD`, `tower.STALE` and `tower.BAD`, with the same numbers as
 `tower.h`.
+
+A Python App cannot ask yet: the fresh reads, a write's answer and the store (`read_now`,
+`write_req`, `store_get`, `store_set` in the [host API](host-api.md)) are for C and Rust Apps.
 
 When the router refuses a call, it raises an exception:
 

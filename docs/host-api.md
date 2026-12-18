@@ -2,7 +2,7 @@
 
 <!-- Generated from tower.h by docs/apps/gen_api.py. Do not edit this page: change tower.h's comments and run the script. -->
 
-Host API version **1**: 7 functions, 14 constants, 8 helpers, all from `tower.h`, the header the SDK ships. In Rust, the `tower-app` crate wraps the same functions with the same numbers (see [Getting started](getting-started.md#rust)).
+Host API version **1**: 11 functions, 16 constants, 12 helpers, all from `tower.h`, the header the SDK ships. In Rust, the `tower-app` crate wraps the same functions with the same numbers (see [Getting started](getting-started.md#rust)).
 
 ## About the API
 
@@ -18,8 +18,15 @@ BUILD with wasi-sdk's clang and no libc:
 ```
 clang --target=wasm32-wasip1 -O2 -nostdlib -ffreestanding \
       -Wl,--no-entry -Wl,-z,stack-size=8192 \
-      -Wl,--initial-memory=131072 -Wl,--strip-all -o app.wasm app.c
+      -Wl,--initial-memory=131072 -Wl,--compress-relocations \
+      -Wl,--strip-all -o app.wasm app.c
 ```
+
+--compress-relocations matters to an App that calls through a function
+pointer: without it the linker leaves call\_indirect's table index as a
+five-byte number, which the router's engine (no reference types) refuses
+to load. `tower-app build` passes it, and `tower-app check` refuses a
+module built without it.
 
 The module must import nothing but these functions (a WASI import, or
 anything else, is refused when the App loads) and export:
@@ -142,6 +149,59 @@ TOWER\_E\_FULL (16 writes in this tick). Every write within the tick's 16,
 sent or refused, is in that log, and the first refused past them; the
 rest of that tick's are only answered.
 
+### `read_now`
+
+```c
+int tower_read_now_n(const char *use, int len);
+```
+
+A fresh read of the \[\[uses\]\] name `use`, which the Modbus module makes
+between its polls: an ask's number &gt; 0, answered in app\_on\_reply, or
+TOWER\_E\_REFUSED (not a use, a use this router maps to nothing, or no
+app\_on\_reply), TOWER\_E\_TOO\_SOON (this use's read is not answered yet, or
+was asked less than 500 ms ago), TOWER\_E\_FULL (two reads unanswered,
+eight this tick, or sixteen asks of every kind) or TOWER\_E\_BAD\_ARG. A
+read holds the Modbus module for one transaction - a drive that does
+not answer, for its whole timeout - so ask only what you need. Its value
+is yours alone: tag\_get and app\_on\_tag go on serving the polls.
+
+### `write_req`
+
+```c
+int tower_write_req_n(const char *use, int len, double value);
+```
+
+tower\_write\_use with the Modbus module's answer: the same gates, the
+same write log, and an ask's number &gt; 0 that app\_on\_reply answers with
+the module's read-back of the register - or a refusal as
+tower\_write\_use's, or TOWER\_E\_FULL when sixteen asks are unanswered.
+
+### `store_get`
+
+```c
+int tower_store_get_n(const char *key, int len, double *out);
+```
+
+A number this App stored under `key` (1 to 31 of A-Z a-z 0-9 \_ . -): 0
+with \*out set, or TOWER\_E\_NONE when it stored none.
+
+### `store_set`
+
+```c
+int tower_store_set_n(const char *key, int len, double value);
+```
+
+Store `value` under `key` for every later start of this App - a restart,
+a reboot, a new version: it is on the router's storage before this
+returns. 0, TOWER\_E\_FULL (sixteen keys, four changes this tick, or the
+storage failed - logged), TOWER\_E\_TOO\_SOON (this key's value changed
+less than a minute ago in this run: nothing stored, try again later)
+or TOWER\_E\_BAD\_ARG (a bad key, or not a finite number). Storing the
+value a key already holds writes nothing and is never too soon, so
+calling it every tick costs nothing; a key changes at most once a
+minute, so the router's flash is not worn - store a state, not a
+measurement.
+
 ## Constants
 
 ### Quality of a value
@@ -163,6 +223,8 @@ rest of that tick's are only answered.
 | `TOWER_E_BAD_ARG` | -5 | not a tag name, or a bad buffer |
 | `TOWER_E_RANGE` | -6 | a write outside its allowed range |
 | `TOWER_E_TOO_SOON` | -7 | a write inside its min\_interval\_ms |
+| `TOWER_E_FAILED` | -8 | app\_on\_reply: the module said no |
+| `TOWER_E_NO_ANSWER` | -9 | app\_on\_reply: no answer in 10 s |
 
 ### Log levels
 
@@ -198,6 +260,30 @@ min\_interval\_ms), TOWER\_E\_REFUSED (a read use, a name the manifest does
 not declare, or a use this router maps to nothing) or TOWER\_E\_BAD\_ARG
 (api 1's role and register, at api 2). The write log holds them as
 above: every write within the tick's 16, and the first one past them.
+
+### `tower_read_now`
+
+```c
+static inline int tower_read_now(const char *use)
+```
+
+### `tower_write_req`
+
+```c
+static inline int tower_write_req(const char *use, double value)
+```
+
+### `tower_store_get`
+
+```c
+static inline int tower_store_get(const char *key, double *out)
+```
+
+### `tower_store_set`
+
+```c
+static inline int tower_store_set(const char *key, double value)
+```
 
 ### `tower_atof`
 
