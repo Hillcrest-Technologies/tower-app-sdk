@@ -73,10 +73,15 @@ pub fn answer(status: u16, body: &str) -> Result<String, Fail> {
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     match status {
         201 => Ok(format!(
-            "sent {} {}: {}. Follow it on My Apps: {}",
+            "sent {} {}: {}.{} Follow it on My Apps: {}",
             s("app"),
             s("version"),
             s("state_label"),
+            if is_dev(&s("version")) {
+                " A dev build: no review, only your customers' test routers once its checks pass."
+            } else {
+                ""
+            },
             s("page")
         )),
         400 => Err(refused(format!("Tower refused the bundle: {}", s("detail")))),
@@ -91,6 +96,15 @@ pub fn answer(status: u16, body: &str) -> Result<String, Fail> {
             if d.is_empty() { String::new() } else { format!(": {}", d) }
         }))),
     }
+}
+
+/// Tower's dev build spelling (apps/partners/dev_builds.py, DEV): digits
+/// and dots, then -dev.N. Tower decides what such a version is; this only
+/// says so in the line submit prints (2026-12-19).
+pub fn is_dev(version: &str) -> bool {
+    let Some((base, n)) = version.split_once("-dev.") else { return false };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    digits(n) && base.split('.').all(digits)
 }
 
 pub fn submit(dir: &Path, tower: Option<String>, no_source: bool) -> Result<(), Fail> {
@@ -193,6 +207,22 @@ mod tests {
         assert_eq!((no.0, no.1.as_str()), (1, "Tower refused the bundle: The bundle has no SHA256SUMS."));
         assert_eq!(answer(401, r#"{"detail":"Unauthorized"}"#).unwrap_err().0, 2);
         assert_eq!(answer(502, "<html>").unwrap_err().1, "Tower answered HTTP 502");
+        let dev = answer(
+            201,
+            r#"{"app":"tank-alarm","version":"1.2.0-dev.41","state":"checks_running","state_label":"Checks running","page":"https://t/admin/my-apps/"}"#,
+        )
+        .unwrap();
+        assert!(dev.contains("A dev build: no review"), "{}", dev);
+    }
+
+    #[test]
+    fn a_dev_version_is_digits_and_dots_then_dev_n() {
+        for yes in ["1.2.0-dev.41", "2-dev.0", "10.0.1-dev.3"] {
+            assert!(is_dev(yes), "{}", yes);
+        }
+        for no in ["1.2.0", "1.2.0~pre.41", "1.2.0-dev.", "1.2.0-dev.x", "v1.2.0-dev.1", "1..2-dev.1", "1.2.0-beta.1"] {
+            assert!(!is_dev(no), "{}", no);
+        }
     }
 
     #[test]

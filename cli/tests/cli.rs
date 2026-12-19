@@ -371,6 +371,25 @@ fn c_round_trip() {
     assert_eq!(first, fs::read(&tgz).unwrap(), "pack is not deterministic");
 }
 
+/// A dev build's version (1.2.0-dev.41, Tower's dev channel, 2026-12-19)
+/// is checked and packed like any other: the router's parser takes any
+/// quoted version, and the bundle is named for it as written.
+#[test]
+fn a_dev_version_is_checked_and_packed_as_written() {
+    let d = scratch("dev-trip");
+    ok(&d, &["new", "devtrip"]);
+    let p = d.join("devtrip");
+    let toml = fs::read_to_string(p.join("app.toml")).unwrap();
+    assert!(toml.contains("version = \"0.1.0\""), "{}", toml);
+    fs::write(p.join("app.toml"), toml.replacen("version = \"0.1.0\"", "version = \"0.1.0-dev.41\"", 1)).unwrap();
+    ok(&p, &["check"]);
+    if !have("c") {
+        return;
+    }
+    ok(&p, &["pack"]);
+    bundle_is_whole(&p.join("dist/devtrip-0.1.0-dev.41.tar.gz"), "devtrip-0.1.0-dev.41", &["app.toml", "app.wasm", "SHA256SUMS"]);
+}
+
 #[test]
 fn rust_round_trip() {
     let d = scratch("rust-trip");

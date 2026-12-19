@@ -37,6 +37,7 @@ the SDK repository instead.
 |---|---|
 | A pull request, a push to a branch | `tower-app build`, `check`, your tests, `run`, then `pack`. The bundle is kept as the run's `app-bundle` artifact. |
 | A tag `v<version>` | All of the above, then `tower-app submit`. |
+| A push to the default branch, with `dev-builds: true` | All of the above, then `tower-app submit` of a [dev build](#dev-builds), `<version>-dev.<run number>`. |
 
 Every step runs in the SDK image, `tower-app-sdk:<sdk-version>`: the same image Tower builds
 your source in when you submit it, so CI and Tower build with the same tools.
@@ -58,6 +59,7 @@ Pass these under `with:`.
 | `run-args` | none | Arguments for `tower-app run`, for example `--hold 2 --writes ignore`. |
 | `tower-url` | none | Tower's address, `https://...`. Needed on a release tag. |
 | `image` | the SDK image | Another image to build in. |
+| `dev-builds` | `false` | On a push to the default branch, also send a [dev build](#dev-builds) to Tower. |
 
 `run` uses `run/tags.csv` and `run/grants.conf` from your App's directory, as it does on your
 computer ([Testing with run](testing.md)). Commit them, so CI runs the App the way you do.
@@ -77,6 +79,52 @@ standard input, never on a command line. GitHub hides it in the log.
 
 A key sends versions of your Apps and nothing else. If a key leaks, revoke it on My Apps and
 make a new one.
+
+## Dev builds
+
+!!! info "Since the next SDK release"
+    The `dev-builds` input is new in the SDK release after 0.3.0
+    ([Changelog](changelog.md#next-release)). It is the workflow's own, read from
+    `app.yml@main`, so it works with any `sdk-version`, 0.3.0 included.
+
+A dev build lets you try a change on your customers' test routers without waiting for a
+review. Turn it on with one line under `with:`:
+
+```yaml
+    with:
+      sdk-version: "0.3.0"
+      tower-url: ${{ vars.TOWER_URL }}
+      dev-builds: true
+```
+
+On every push to the repository's default branch (usually `main`), the workflow then sends `<version>-dev.<run number>`: `1.2.0-dev.41`
+for an `app.toml` that says `1.2.0`, on the workflow's 41st run. It writes that version into a
+copy of your App's directory, so `app.toml` in your repository is never edited, and sends the
+copy. The version in `app.toml` must be digits and dots, such as `1.2.0`.
+
+What Tower does with it:
+
+- It builds and checks the version as it does any other. A failed check stops a dev build too:
+  My Apps says *Changes asked*, with the reason.
+- Once the checks pass there is no review. My Apps says *Dev build*, and how many test routers
+  may install it and how many have.
+- Only your customers' routers can install it, and only those whose administrator turned on
+  *Early access* and *Partner dev builds* on the router's Settings tab. A person installs it
+  from the router's Apps tab: Tower never installs or updates a dev build by itself. Every page
+  shows it as *Dev build, not reviewed*.
+- An older dev build of the same App reads *Replaced* on My Apps.
+
+Dev builds are sent one at a time. A newer push can replace one still waiting
+to send, and that run then shows as cancelled in your Actions tab. Tower offers
+the highest version, so `-dev.42` replaces `-dev.41` whichever arrives first.
+
+A run number is sent once. Re-running the same run is refused by Tower with "1.2.0-dev.41 was
+sent before. Use dev.42." Push again, or re-run with a new run.
+
+When the change is ready, release it as usual: a `v1.2.0` tag sends `1.2.0` to review. It is
+newer than every `1.2.0-dev.N`, so a router on a dev build is offered the release as an
+update when its customer holds the App. One that does not keeps the dev build until it is
+given the App.
 
 ## Releasing a version
 

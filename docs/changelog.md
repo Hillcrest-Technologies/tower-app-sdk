@@ -13,10 +13,20 @@ version. It becomes the next version's entry when that version is cut.
 
 **Added**
 
+- Emails from Tower about each version you send - received, checks failed, changes asked,
+  refused, in the catalog, allowed for your customers, dev build ready - once Hillcrest turns
+  them on ([How review works](packing.md#how-review-works)).
+- [Settings from your software](settings-api.md): read an App's settings on one router and
+  change its router settings through Tower's API, with a key that has the App settings tick.
+- *See the checks* on My Apps in Tower: each version's checks, what each said, and its build
+  log ([How review works](packing.md#how-review-works)).
 - [Publish from CI](ci.md): a GitHub workflow an App's repository calls to build, check, test
   and run the App on every change and submit it to Tower on a release tag, and the SDK image
   in the Hillcrest organisation's GitHub registry for it to run in.
 - This changelog, and *Since* and *Changed in* notes on the pages that describe what changed.
+- [Dev builds](ci.md#dev-builds): a version spelled `1.2.0-dev.3` goes to your customers'
+  test routers once Tower's checks pass, with no review, and the workflow's `dev-builds: true`
+  sends `<version>-dev.<run number>` on every push to the default branch ([Packing](packing.md#submit)).
 
 ## 0.3.0 - 2026-12-17
 

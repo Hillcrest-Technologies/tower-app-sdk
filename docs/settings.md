@@ -65,6 +65,9 @@ At most 32 entries.
 A key the type doesn't take is refused by name: a `switch` with a `unit`, a `number` with
 `choices`. `min` must not be above `max`, and the default must lie between them.
 
+Your own software can read and change router settings through Tower's API too:
+[Settings from your software](settings-api.md).
+
 ## Reading a setting
 
 ```c

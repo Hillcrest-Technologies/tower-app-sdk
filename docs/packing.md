@@ -57,6 +57,15 @@ What `submit` says, and its exit code:
 The first version you send claims your App's name. Every version number is sent once: to
 change a version, send a new one.
 
+!!! info "Since the next SDK release"
+    Dev builds are new in the SDK release after 0.3.0 ([Changelog](changelog.md#next-release)).
+
+A version spelled `<digits and dots>-dev.<N>`, such as `1.2.0-dev.3`, is a **dev build**: once
+Tower's checks pass it goes to your customers' test routers with no review, never to the
+catalog ([Dev builds](ci.md#dev-builds) says who can install it). Each number is taken once:
+a resend says "1.2.0-dev.3 was sent before. Use dev.4." `check`, `pack` and `submit` take a
+dev version as they take any other; CI can stamp the number for you.
+
 ## How review works
 
 A version you send moves through these states on My Apps:
@@ -70,14 +79,32 @@ A version you send moves through these states on My Apps:
 | In the catalog | Nothing. Customers can choose it. |
 | Allowed for own customers | Nothing. Your own customers may install it. |
 
+!!! info "Since the next SDK release"
+    *See the checks* is new in Tower after SDK 0.3.0 ([Changelog](changelog.md#next-release)).
+
+**See the checks** beside each version on My Apps opens what Tower found: every check with
+its result and the first line it said, the build's last 40 lines, and *Download whole log*
+for all of it. A failed build lists the checks it never reached as *Not run*. The AI review
+of your source is the reviewer's and is not shown there.
+
 How a version gets there:
 
 - **You submit source, not a binary.** The bundle's `app.wasm` is there for comparison only.
   Your source stays private to Hillcrest.
 - **Tower builds your App itself**, from that source, in the SDK's pinned build image, and the
   package it signs and delivers to routers is the one it built.
-- **Hillcrest reviews every App** before customers can choose it, and every new version
+- **Hillcrest reviews every App** before customers can choose it, and checks every new version
   again, with what changed since the last approved version shown first. The review looks at
-  the writes and settings your App asks for, and at the source.
+  the writes and settings your App asks for, and at the source. A new version that asks for a
+  new or wider write always waits for a reviewer.
+
+!!! info "Since the next SDK release"
+    Emails about your versions are new in Tower after SDK 0.3.0
+    ([Changelog](changelog.md#next-release)).
+
+**Emails.** Tower can email every person of your company who has an email address when a
+version is received, when its checks fail, when changes are asked, when it is refused, when it
+is in the catalog, when it is allowed for your own customers, and when a dev build is ready to
+test. Hillcrest turns each of these on; until then My Apps is where you see each state.
 - **Customers' administrators approve your App's writes** for their own routers, as the
   [sandbox](index.md#the-sandbox) describes.

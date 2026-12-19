@@ -57,6 +57,7 @@ nav:
       - app.toml reference: manifest.md
       - Equipment and named values: named-io.md
       - Settings: settings.md
+      - Settings from your software: settings-api.md
       - Limits: limits.md
       - Testing with run: testing.md
       - Samples: samples.md

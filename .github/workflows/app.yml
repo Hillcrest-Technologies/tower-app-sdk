@@ -9,6 +9,14 @@
 # Tower, where it waits in the review queue like every other version: a
 # person still decides whether it goes in the catalog.
 #
+# DEV BUILDS (dev-builds: true, 2026-12-19, board E of Tower's dev channel
+# design): on a push to the default branch it also submits <app.toml's version>-dev.<the
+# run number>, stamped onto a COPY of the App's directory - app.toml in the
+# repository is never edited. Tower takes a -dev.N version without review
+# once its checks pass and offers it only on the partner's customers' test
+# routers (Partner dev builds on). A run number is sent once: a re-run of the
+# same run is refused by Tower (exit 1), never sent twice.
+#
 # WHY A CONTAINER: every step runs in the SDK image, the same image Tower's
 # App builder builds the submitted source in, so a toolchain difference
 # between CI and Tower cannot pass here and fail there. sdk-image.yml copies
@@ -57,9 +65,13 @@ on:
         description: Another SDK image to use instead of this organisation's tower-app-sdk:<sdk-version>.
         type: string
         default: ""
+      dev-builds:
+        description: On a push to the default branch, also submit <app.toml's version>-dev.<run number> to Tower as a dev build for your test routers.
+        type: boolean
+        default: false
     secrets:
       TOWER_PARTNER_KEY:
-        description: A key made on My Apps in Tower. Needed on a v* tag only.
+        description: A key made on My Apps in Tower. Needed on a v* tag, and on a push to main with dev-builds.
         required: false
 
 permissions:
@@ -164,3 +176,74 @@ jobs:
             echo "::error::no TOWER_PARTNER_KEY secret: make a key on My Apps in Tower and add it to this repository's (or the organisation's) secrets"; exit 1
           fi
           tower-app submit
+
+  dev:
+    name: Submit a dev build to Tower
+    needs: check
+    # The repository's default branch, whatever it is called (review of
+    # !867: a `master` repository sent nothing and said nothing).
+    if: inputs.dev-builds && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # One send at a time per repository, in push order: two close pushes
+    # would otherwise race, and the later run could reach Tower first.
+    concurrency:
+      group: tower-app-dev-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ${{ inputs.image || format('ghcr.io/hillcrest-technologies/tower-app-sdk:{0}', inputs.sdk-version) }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp <version>-dev.<run number> onto a copy
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -eu
+          # app.toml's top-level version line, read as the tag check reads it.
+          version=$(awk '
+            { sub(/\r$/, "") }
+            /^[[:space:]]*\[/ { exit }
+            /^[[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]*"[[:space:]]*(#.*)?$/ {
+              s = $0; sub(/^[^"]*"/, "", s); sub(/".*$/, "", s); print s; exit
+            }' app.toml)
+          if [ -z "$version" ]; then
+            echo "::error::app.toml has no version line"; exit 1
+          fi
+          # Tower spells a dev build digits and dots, then -dev.N.
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+(\.[0-9]+)*$'; then
+            echo "::error::app.toml's version $version is not digits and dots, so no dev build of it can be sent - nothing was sent"; exit 1
+          fi
+          dev="$version-dev.$RUN_NUMBER"
+          copy="$RUNNER_TEMP/dev-app"
+          rm -rf "$copy"; mkdir -p "$copy"
+          tar --exclude=./dist --exclude=./build --exclude=./target -cf - . | tar -C "$copy" -xf -
+          # Only the first version line before any [table], as Tower stamps it.
+          awk -v dev="$dev" '
+            BEGIN { done = 0 }
+            !done && /^[[:space:]]*\[/ { done = 1 }
+            !done && /^[[:space:]]*version[[:space:]]*=[[:space:]]*"/ {
+              sub(/"[^"]*"/, "\"" dev "\""); done = 1
+            }
+            { print }' app.toml > "$copy/app.toml"
+          echo "DEV_DIR=$copy" >> "$GITHUB_ENV"
+          echo "sending $dev"
+      - name: Submit
+        env:
+          TOWER_APP_KEY: ${{ secrets.TOWER_PARTNER_KEY }}
+          TOWER_APP_URL: ${{ inputs.tower-url }}
+        run: |
+          set -eu
+          if [ -z "$TOWER_APP_URL" ]; then
+            echo "::error::no tower-url: pass Tower's address (https://...) to this workflow"; exit 1
+          fi
+          if [ -z "$TOWER_APP_KEY" ]; then
+            echo "::error::no TOWER_PARTNER_KEY secret: make a key on My Apps in Tower and add it to this repository's (or the organisation's) secrets"; exit 1
+          fi
+          tower-app submit "$DEV_DIR"
