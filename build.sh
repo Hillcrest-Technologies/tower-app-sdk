@@ -61,6 +61,7 @@ PY_APPS=(
 APPS=(
     "pump-guard:$HERE/examples/pump_guard.c:"
     "tank-alarm:$HERE/examples/tank-alarm/src/main.c:"
+    "level-post:$HERE/examples/level-post/src/main.c:"
     "echo:$TESTS/src/echo.c:"
     "trap:$TESTS/src/bad.c:-DBAD_TRAP"
     "loop:$TESTS/src/bad.c:-DBAD_LOOP"
@@ -70,8 +71,12 @@ APPS=(
     "writer:$TESTS/src/writer.c:"
     "rewriter:$TESTS/src/rewriter.c:"
     "named:$TESTS/src/named.c:"
+    "latcher:$TESTS/src/latcher.c:"
+    "configured:$TESTS/src/configured.c:"
     "asker:$TESTS/src/asker.c:"
     "asker-mute:$TESTS/src/asker.c:-DNO_ON_REPLY"
+    "netter:$TESTS/src/netter.c:"
+    "publisher:$TESTS/src/publisher.c:"
     "jumper:$TESTS/src/jumper.c:-mllvm -wasm-enable-sjlj -lsetjmp"
     "wasi:$TESTS/src/refused.c:-DUSES_WASI"
     "noinit:$TESTS/src/refused.c:-DNO_INIT"
@@ -85,6 +90,7 @@ out_of() {     # where name's committed module lives
         # (apps-sdk/cli/tests/cli.rs holds the two to one set of flags).
         tank-alarm) echo "$HERE/examples/tank-alarm/tank-alarm.wasm" ;;
         tank-alarm-py) echo "$HERE/examples/tank-alarm-py/tank-alarm-py.wasm" ;;
+        level-post) echo "$HERE/examples/level-post/level-post.wasm" ;;
         *) echo "$TESTS/wasm/$1.wasm" ;;
     esac
 }
@@ -93,6 +99,7 @@ out_of() {     # where name's committed module lives
 inputs() {
     (cd "$HERE/.." && printf '%s\n' apps-sdk/build.sh apps-sdk/tower.h \
         apps-sdk/examples/pump_guard.c apps-sdk/examples/tank-alarm/src/main.c \
+        apps-sdk/examples/level-post/src/main.c \
         apps-sdk/examples/tank-alarm-py/app.py \
         apps-sdk/examples/tank-alarm-py/app.toml \
         apps-sdk/python/build.sh apps-sdk/python/mpconfigport.h \

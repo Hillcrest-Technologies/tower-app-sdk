@@ -19,7 +19,7 @@ router host `run` needs. Everything below
 works the same inside it:
 
 ```sh
-docker run --rm -it -v "$PWD:/work" -w /work tower-app-sdk:0.3.0 bash
+docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/hillcrest-technologies/tower-app-sdk:0.3.3 bash
 ```
 
 On Linux, run it as yourself, so that what `tower-app new` and `build` write in your project
@@ -27,26 +27,36 @@ is yours and not root's (`tower-app run` does the same):
 
 ```sh
 docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home tower-app-sdk:0.3.0 bash
+  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home ghcr.io/hillcrest-technologies/tower-app-sdk:0.3.3 bash
 ```
 
 On macOS and Windows, `tower-app run` uses that image by itself when Docker is installed
-(see [Testing with run](testing.md)).
+(see [Testing with run](testing.md)). It looks for it as `tower-app-sdk:<version>`, where
+`<version>` is the one `tower-app --version` prints (`tower-app 0.3.3 (host api 1)` is
+0.3.3), so tag the image you pulled with that name once, or set `TOWER_APP_IMAGE` to its
+full name:
+
+```sh
+docker pull ghcr.io/hillcrest-technologies/tower-app-sdk:<version>
+docker tag ghcr.io/hillcrest-technologies/tower-app-sdk:<version> tower-app-sdk:<version>
+```
 
 !!! note "Getting the SDK"
-    The SDK's public releases (the `tower-app` download for each system, the SDK image and
-    these pages) are on their way. Until then Hillcrest gives partners the SDK directly.
+    The SDK's source is at
+    [github.com/Hillcrest-Technologies/tower-app-sdk](https://github.com/Hillcrest-Technologies/tower-app-sdk),
+    and the SDK image is `ghcr.io/hillcrest-technologies/tower-app-sdk:<version>`, one tag for each SDK version.
+    `tower-app` is in the image. To run it outside the image, build it from the source (below).
 
 ### Installing tower-app
 
-`tower-app` is one file with no dependencies. Put it anywhere on your `PATH` and check it:
+Build it from the SDK's source: you need Rust and a C compiler (the manifest checker is
+compiled into it), then `cargo build --release` at the SDK's root. The result,
+`target/release/tower-app` (`tower-app.exe` on Windows), is one file with no dependencies. Put
+it anywhere on your `PATH` and check it:
 
 ```sh
 tower-app --version
 ```
-
-If you build it from the SDK's source instead, you need Rust and a C compiler (the manifest
-checker is compiled into it), then `cargo build --release` in the SDK's `cli/` directory.
 
 Every `tower-app` command exits with **0** when it is done, **1** when it refused something
 (your manifest or module is not one a router would run), and **2** when it could not do the

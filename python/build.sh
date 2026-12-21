@@ -101,10 +101,22 @@ for f in "${srcs[@]}" ; do
 done
 (cd "$embed" && "$WASI/bin/clang" "${CFLAGS[@]}" -c "$HERE/tower_py.c" -o "$objs/900-tower_py.o")
 (cd "$embed" && "$WASI/bin/clang" "${CFLAGS[@]}" -c "$HERE/stubs.c" -o "$objs/901-stubs.o")
-rm -f "$OUT/lib/libtowerpy.a"
+rm -f "$OUT/lib/libtowerpy.a" "$OUT/lib/libtowerpy-net.a" \
+    "$OUT/lib/libtowerpy-pub.a" "$OUT/lib/libtowerpy-net-pub.a"
 (cd "$objs" && "$WASI/bin/llvm-ar" rcsD "$OUT/lib/libtowerpy.a" $(LC_ALL=C ls))
+# The same with the network calls (tower_py.c THE NETWORK): only an App
+# whose app.toml lists [[network]] is linked with it, so only that App
+# imports net_* and needs the runtime that serves them.
+(cd "$embed" && "$WASI/bin/clang" "${CFLAGS[@]}" -DTOWER_PY_NET -c "$HERE/tower_py.c" -o "$objs/900-tower_py.o")
+(cd "$objs" && "$WASI/bin/llvm-ar" rcsD "$OUT/lib/libtowerpy-net.a" $(LC_ALL=C ls))
+# And with tower.publish (board O), alone and with the network: only an App
+# whose app.toml lists [[publish]] imports it, for the same reason.
+(cd "$embed" && "$WASI/bin/clang" "${CFLAGS[@]}" -DTOWER_PY_PUB -c "$HERE/tower_py.c" -o "$objs/900-tower_py.o")
+(cd "$objs" && "$WASI/bin/llvm-ar" rcsD "$OUT/lib/libtowerpy-pub.a" $(LC_ALL=C ls))
+(cd "$embed" && "$WASI/bin/clang" "${CFLAGS[@]}" -DTOWER_PY_NET -DTOWER_PY_PUB -c "$HERE/tower_py.c" -o "$objs/900-tower_py.o")
+(cd "$objs" && "$WASI/bin/llvm-ar" rcsD "$OUT/lib/libtowerpy-net-pub.a" $(LC_ALL=C ls))
 
 cp "$HERE/licenses/"*.txt "$OUT/licenses/"
 printf 'MicroPython %s, wasi-sdk %s\n' "$MP_VERSION" \
     "$(cat "$WASI/VERSION" 2>/dev/null | head -1)" > "$OUT/VERSION"
-echo "built $OUT/lib/libtowerpy.a ($(wc -c < "$OUT/lib/libtowerpy.a") bytes) and $OUT/bin/mpy-cross"
+echo "built $OUT/lib/libtowerpy.a ($(wc -c < "$OUT/lib/libtowerpy.a") bytes), libtowerpy-net.a, libtowerpy-pub.a, libtowerpy-net-pub.a and $OUT/bin/mpy-cross"

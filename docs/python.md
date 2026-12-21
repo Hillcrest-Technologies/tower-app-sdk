@@ -49,6 +49,17 @@ The qualities are `tower.GOOD`, `tower.STALE` and `tower.BAD`, with the same num
 A Python App cannot ask yet: the fresh reads, a write's answer and the store (`read_now`,
 `write_req`, `store_get`, `store_set` in the [host API](host-api.md)) are for C and Rust Apps.
 
+A Python App whose `app.toml` lists `[[publish]]` also has `tower.publish(key, value)`: `True`
+when the value went (or a key with no `every` was given the value it last sent), `False` when
+it came too soon and was dropped. A key app.toml does not list, or a value that is not a
+number, raises `ValueError` ([app.toml](manifest.md#publish)). One that lists none has no
+`tower.publish`.
+
+A Python App whose `app.toml` lists `[[network]]` also has `tower.net_connect`, `net_send`,
+`net_recv` and `net_close`, and the router calls its `on_net(handle, event, why)`: see
+[Network](network.md). One that lists none has no network calls, and so installs on routers
+with an older runtime.
+
 When the router refuses a call, it raises an exception:
 
 | The router said | Python raises |
@@ -126,7 +137,7 @@ that has **edge-runtime 1.1~beta.2 or newer**. MicroPython uses WebAssembly's ex
 handling, and older runtimes cannot load a module that uses it. `tower-app build` and `check`
 tell you so, and Tower holds the App back from a router with an older runtime.
 
-A Python App's bundle carries the licences of what its module holds: `licenses/micropython.txt`,
+A Python App's bundle carries the licenses of what its module holds: `licenses/micropython.txt`,
 `licenses/wasi-libc.txt` and `licenses/musl.txt`, beside the SDK's own `LICENSE` and `NOTICE`.
 `tower-app new` writes them, and `pack` includes them.
 

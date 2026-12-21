@@ -9,7 +9,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { SEC_TOP, SEC_CONFIG, SEC_WRITES, SEC_EQUIP, SEC_USES, SEC_CONFIGS };
+enum { SEC_TOP, SEC_CONFIG, SEC_WRITES, SEC_EQUIP, SEC_USES, SEC_CONFIGS,
+       SEC_NET, SEC_PUB };
 #define T_KEYS 10
 static const char *const EQUIP_KEYS[T_KEYS] = {
     "key", "label", "description" };
@@ -19,6 +20,10 @@ static const char *const USE_KEYS[T_KEYS] = {
 static const char *const CONFIG_KEYS[T_KEYS] = {
     "key", "label", "type", "scope", "default", "unit", "min", "max",
     "choices", "labels" };
+static const char *const NET_KEYS[T_KEYS] = {
+    "name", "direction", "protocol", "host", "port", "purpose", "ca" };
+static const char *const PUB_KEYS[T_KEYS] = {
+    "key", "label", "unit", "every" };
 
 typedef struct {
     app_manifest_t *m;
@@ -33,6 +38,8 @@ typedef struct {
     int  has_desc;
     int  cut;
     const char *old_section, *new_section;
+    int  has_net;
+    int  has_pub;
     int  n_configs;
     char raw[T_KEYS][APP_CONFIG_RAW_MAX + 1];
     int  given[T_KEYS];
@@ -271,7 +278,7 @@ static void top_key(scan_t *s, const char *key, const char *raw)
             fail(s, "app.toml's api must be a whole number, and is %s", raw);
         else if (n < APP_MANIFEST_API_MIN || n > APP_MANIFEST_API_MAX)
             fail(s, "app.toml asks for api %ld, and this host reads api %d "
-                 "and %d", n, APP_MANIFEST_API_MIN, APP_MANIFEST_API_MAX);
+                 "to %d", n, APP_MANIFEST_API_MIN, APP_MANIFEST_API_MAX);
         m->api = (int)n;
     } else if (seen == &s->has_desc) {
         char d[APP_DESC_MAX + 1];
@@ -456,13 +463,17 @@ static void write_key(scan_t *s, const char *key, const char *raw)
 static const char *table_name(int section)
 {
     return section == SEC_EQUIP ? "equipment"
-         : section == SEC_USES  ? "uses" : "config";
+         : section == SEC_USES  ? "uses"
+         : section == SEC_NET   ? "network"
+         : section == SEC_PUB   ? "publish" : "config";
 }
 
 static const char *const *table_keys(int section)
 {
     return section == SEC_EQUIP ? EQUIP_KEYS
-         : section == SEC_USES  ? USE_KEYS : CONFIG_KEYS;
+         : section == SEC_USES  ? USE_KEYS
+         : section == SEC_NET   ? NET_KEYS
+         : section == SEC_PUB   ? PUB_KEYS : CONFIG_KEYS;
 }
 
 static void table_key(scan_t *s, const char *key, const char *raw)
@@ -915,6 +926,471 @@ static void config_close(scan_t *s)
     m->nconfig++;
 }
 
+static int ip4_of(const char *s, unsigned char out[4])
+{
+    for (int i = 0; i < 4; i++) {
+        int v = 0, digits = 0;
+        if (i && *s++ != '.')
+            return -1;
+        if (s[0] == '0' && s[1] >= '0' && s[1] <= '9')
+            return -1;
+        for (; *s >= '0' && *s <= '9'; s++) {
+            if (++digits > 3)
+                return -1;
+            v = v * 10 + (*s - '0');
+        }
+        if (!digits || v > 255)
+            return -1;
+        out[i] = (unsigned char)v;
+    }
+    return *s ? -1 : 0;
+}
+
+static int ip6_of(const char *s, unsigned char out[16])
+{
+    unsigned short g[8];
+    int n = 0, gap = -1;
+    const char *p = s;
+
+    if (p[0] == ':') {
+        if (p[1] != ':')
+            return -1;
+        gap = 0;
+        p += 2;
+        if (!*p)
+            goto done;
+    }
+    for (;;) {
+        unsigned v = 0;
+        int digits = 0;
+        for (;; p++) {
+            int c = (unsigned char)*p, d;
+            if (c >= '0' && c <= '9')
+                d = c - '0';
+            else if (c >= 'a' && c <= 'f')
+                d = c - 'a' + 10;
+            else if (c >= 'A' && c <= 'F')
+                d = c - 'A' + 10;
+            else
+                break;
+            if (++digits > 4)
+                return -1;
+            v = v * 16 + (unsigned)d;
+        }
+        if (!digits || n >= 8)
+            return -1;
+        g[n++] = (unsigned short)v;
+        if (!*p)
+            break;
+        if (*p != ':')
+            return -1;
+        p++;
+        if (*p == ':') {
+            if (gap >= 0)
+                return -1;
+            gap = n;
+            p++;
+            if (!*p)
+                break;
+        }
+    }
+done:
+    if (gap < 0 ? n != 8 : n > 7)
+        return -1;
+    memset(out, 0, 16);
+    for (int i = 0; i < n; i++) {
+        int at = gap >= 0 && i >= gap ? 8 - (n - i) : i;
+        out[2 * at] = (unsigned char)(g[i] >> 8);
+        out[2 * at + 1] = (unsigned char)(g[i] & 0xff);
+    }
+    return 0;
+}
+
+static int overlaps(const unsigned char *a, int an, const unsigned char *b,
+                    int bn)
+{
+    int bits = an < bn ? an : bn;
+    for (int i = 0; i < bits; i++) {
+        int m = 0x80 >> (i % 8);
+        if ((a[i / 8] & m) != (b[i / 8] & m))
+            return 0;
+    }
+    return 1;
+}
+
+static const struct { unsigned char a[16]; int bits; } NEVER4[] = {
+    { { 0 }, 8 }, { { 127 }, 8 }, { { 169, 254 }, 16 }, { { 224 }, 3 } };
+static const struct { unsigned char a[16]; int bits; } NEVER6[] = {
+    { { 0 }, 128 },
+    { { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 }, 128 },
+    { { 0xfe, 0x80 }, 10 }, { { 0xff }, 8 } };
+static const unsigned char MAPPED6[16] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
+
+static int dns_name_ok(const char *s)
+{
+    size_t n = strlen(s), label = 0;
+    int labels = 1, all_digits = 1;
+    char prev = '.';
+
+    if (!n || n > APP_NET_HOST_MAX)
+        return 0;
+    for (const char *p = s;; p++) {
+        char c = *p;
+        if (c == '.' || !c) {
+            if (!label || prev == '-')
+                return 0;
+            if (!c)
+                break;
+            labels++;
+            label = 0;
+            all_digits = 1;
+        } else {
+            if (!isalnum((unsigned char)c) && c != '-')
+                return 0;
+            if (c == '-' && !label)
+                return 0;
+            if (++label > 63)
+                return 0;
+            if (!isdigit((unsigned char)c))
+                all_digits = 0;
+        }
+        prev = c;
+    }
+    return labels >= 2 && !all_digits;
+}
+
+int app_net_host_parse(const char *s, app_net_t *out)
+{
+    char a[64];
+    const char *slash = strchr(s, '/');
+    int six, bits, prefix;
+    long n;
+
+    out->kind = 0;
+    out->prefix = 0;
+    memset(out->addr, 0, sizeof out->addr);
+    if (!*s || strlen(s) > APP_NET_HOST_MAX)
+        return APP_HOST_BAD;
+    if (strchr(s, '*'))
+        return APP_HOST_WILDCARD;
+    if (!slash && !strchr(s, ':') && strspn(s, "0123456789.") != strlen(s)) {
+        if (!dns_name_ok(s))
+            return APP_HOST_BAD;
+        out->kind = APP_HOST_NAME;
+        return APP_HOST_OK;
+    }
+    if (slash ? (size_t)(slash - s) >= sizeof a : strlen(s) >= sizeof a)
+        return APP_HOST_BAD;
+    snprintf(a, sizeof a, "%.*s", slash ? (int)(slash - s) : (int)strlen(s),
+             s);
+    six = strchr(a, ':') != NULL;
+    if (six ? ip6_of(a, out->addr) : ip4_of(a, out->addr))
+        return APP_HOST_BAD;
+    bits = six ? 128 : 32;
+    prefix = bits;
+    if (slash) {
+        n = whole(slash + 1, 0, bits);
+        if (n < 0 || (slash[1] == '0' && slash[2]))
+            return APP_HOST_BAD;
+        prefix = (int)n;
+    }
+    if (prefix < (six ? APP_NET_V6_PREFIX : APP_NET_V4_PREFIX))
+        return APP_HOST_WIDE;
+    for (int i = prefix; i < bits; i++)
+        if (out->addr[i / 8] & (0x80 >> (i % 8)))
+            return APP_HOST_BITS;
+    if (six) {
+        if (overlaps(out->addr, prefix, MAPPED6, 96))
+            return APP_HOST_MAPPED;
+        for (size_t i = 0; i < sizeof NEVER6 / sizeof NEVER6[0]; i++)
+            if (overlaps(out->addr, prefix, NEVER6[i].a, NEVER6[i].bits))
+                return APP_HOST_NEVER;
+    } else {
+        for (size_t i = 0; i < sizeof NEVER4 / sizeof NEVER4[0]; i++)
+            if (overlaps(out->addr, prefix, NEVER4[i].a, NEVER4[i].bits))
+                return APP_HOST_NEVER;
+    }
+    out->kind = six ? APP_HOST_IP6 : APP_HOST_IP4;
+    out->prefix = prefix;
+    return APP_HOST_OK;
+}
+
+static int config_host_of(const char *raw, char *out, size_t outsz)
+{
+    const char *p = raw;
+
+    if (*p++ != '{')
+        return -1;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (strncmp(p, "config", 6))
+        return -1;
+    for (p += 6; *p == ' ' || *p == '\t'; p++)
+        ;
+    if (*p++ != '=')
+        return -1;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (string_at(&p, out, outsz) != 0 || !app_config_key_valid(out))
+        return -1;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p++ != '}')
+        return -1;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return *p ? -1 : 0;
+}
+
+static int net_name_ok(const char *s)
+{
+    size_t n = strlen(s);
+    if (!n || n > APP_NET_NAME_MAX)
+        return 0;
+    for (; *s; s++)
+        if (!isalnum((unsigned char)*s) && *s != '_')
+            return 0;
+    return 1;
+}
+
+static void net_close(scan_t *s)
+{
+    app_manifest_t *m = s->m;
+    app_net_t *e = &m->net[m->nnet];
+    char name[128], word[16], host[APP_NET_HOST_MAX + 2];
+    char purpose[APP_NET_PURPOSE_MAX + 2];
+    long lo, hi;
+
+    memset(e, 0, sizeof *e);
+    if (!s->given[0]) {
+        fail(s, "app.toml's [[network]] %d has no name", m->nnet + 1);
+        return;
+    }
+    if (string_value(s->raw[0], name, sizeof name) != 0 ||
+        !net_name_ok(name)) {
+        fail(s, "app.toml's [[network]] name %.60s is not a name: a quoted "
+             "word of 1 to %d letters, digits and _", s->raw[0],
+             APP_NET_NAME_MAX);
+        return;
+    }
+    if (app_net(m, name)) {
+        fail(s, "app.toml lists [[network]] %s twice", name);
+        return;
+    }
+    if (!s->given[1]) {
+        fail(s, "app.toml's [[network]] %s has no direction: \"out\"", name);
+        return;
+    }
+    if (string_value(s->raw[1], word, sizeof word) != 0 ||
+        strcmp(word, "out")) {
+        fail(s, "app.toml's [[network]] %s direction %.20s is not \"out\": "
+             "an App opens outgoing connections only", name, s->raw[1]);
+        return;
+    }
+    if (!s->given[2]) {
+        fail(s, "app.toml's [[network]] %s has no protocol: \"tcp\", \"udp\" "
+             "or \"tls\"", name);
+        return;
+    }
+    if (string_value(s->raw[2], word, sizeof word) == 0)
+        e->protocol = !strcmp(word, "tcp") ? APP_NET_TCP
+                    : !strcmp(word, "udp") ? APP_NET_UDP
+                    : !strcmp(word, "tls") ? APP_NET_TLS : 0;
+    if (!e->protocol) {
+        fail(s, "app.toml's [[network]] %s protocol %.20s is not \"tcp\", "
+             "\"udp\" or \"tls\"", name, s->raw[2]);
+        return;
+    }
+    if (!s->given[3]) {
+        fail(s, "app.toml's [[network]] %s has no host", name);
+        return;
+    }
+    if (s->raw[3][0] == '{') {
+        if (config_host_of(s->raw[3], host, sizeof host) != 0) {
+            fail(s, "app.toml's [[network]] %s host %.60s is not { config = "
+                 "\"<key>\" } naming one setting", name, s->raw[3]);
+            return;
+        }
+        e->kind = APP_HOST_CONFIG;
+    } else {
+        int why;
+        if (string_value(s->raw[3], host, sizeof host) != 0) {
+            fail(s, "app.toml's [[network]] %s host must be a quoted name or "
+                 "address of at most %d bytes, or { config = \"<key>\" }",
+                 name, APP_NET_HOST_MAX);
+            return;
+        }
+        why = app_net_host_parse(host, e);
+        if (why == APP_HOST_WILDCARD) {
+            fail(s, "app.toml's [[network]] %s host %s has a wildcard: name "
+                 "each host", name, host);
+            return;
+        }
+        if (why == APP_HOST_WIDE) {
+            fail(s, "app.toml's [[network]] %s host %s is wider than /%d "
+                 "(IPv6 /%d)", name, host, APP_NET_V4_PREFIX,
+                 APP_NET_V6_PREFIX);
+            return;
+        }
+        if (why == APP_HOST_BITS) {
+            fail(s, "app.toml's [[network]] %s host %s has bits set past its "
+                 "prefix: write the network's first address", name, host);
+            return;
+        }
+        if (why == APP_HOST_NEVER) {
+            fail(s, "app.toml's [[network]] %s host %s is a loopback, "
+                 "link-local, multicast or unspecified address, which an "
+                 "App never reaches", name, host);
+            return;
+        }
+        if (why == APP_HOST_MAPPED) {
+            fail(s, "app.toml's [[network]] %s host %s is an IPv4-mapped "
+                 "address: write the IPv4 address", name, host);
+            return;
+        }
+        if (why != APP_HOST_OK) {
+            fail(s, "app.toml's [[network]] %s host %s is not a host name, "
+                 "an IP address or a network such as 203.0.113.0/24", name,
+                 host);
+            return;
+        }
+    }
+    snprintf(e->host, sizeof e->host, "%.253s", host);
+    if (!s->given[4]) {
+        fail(s, "app.toml's [[network]] %s has no port", name);
+        return;
+    }
+    lo = hi = whole(s->raw[4], 1, 65535);
+    if (lo < 0) {
+        char range[24], *dash;
+        if (string_value(s->raw[4], range, sizeof range) == 0 &&
+            (dash = strchr(range, '-')) != NULL) {
+            *dash = '\0';
+            lo = whole(range, 1, 65535);
+            hi = whole(dash + 1, 1, 65535);
+        }
+        if (lo < 0 || hi < 0 || lo >= hi) {
+            fail(s, "app.toml's [[network]] %s port %.20s is not a port 1 to "
+                 "65535 or a range such as \"8000-8010\"", name, s->raw[4]);
+            return;
+        }
+        if (hi - lo + 1 > APP_NET_PORT_SPAN) {
+            fail(s, "app.toml's [[network]] %s port range %s is more than %d "
+                 "ports", name, s->raw[4], APP_NET_PORT_SPAN);
+            return;
+        }
+    }
+    e->port_lo = (int)lo;
+    e->port_hi = (int)hi;
+    if (!s->given[5]) {
+        fail(s, "app.toml's [[network]] %s has no purpose: say what the App "
+             "sends there", name);
+        return;
+    }
+    if (string_value(s->raw[5], purpose, sizeof purpose) != 0 ||
+        !text_ok(purpose, 1, APP_NET_PURPOSE_MAX)) {
+        fail(s, "app.toml's [[network]] %s purpose must be a quoted string "
+             "of 1 to %d bytes", name, APP_NET_PURPOSE_MAX);
+        return;
+    }
+    if (s->given[6]) {
+        char pin[APP_NET_PIN_LEN + 2];
+        if (e->protocol != APP_NET_TLS) {
+            fail(s, "app.toml's [[network]] %s has a ca, which only a "
+                 "protocol \"tls\" entry takes", name);
+            return;
+        }
+        if (s->raw[6][0] == '{') {
+            if (config_host_of(s->raw[6], e->ca, sizeof e->ca) != 0) {
+                fail(s, "app.toml's [[network]] %s ca %.60s is not { config "
+                     "= \"<key>\" } naming one setting", name, s->raw[6]);
+                return;
+            }
+            e->ca_kind = 2;
+        } else {
+            if (string_value(s->raw[6], pin, sizeof pin) != 0 ||
+                !app_net_pin_ok(pin)) {
+                fail(s, "app.toml's [[network]] %s ca %.60s is not "
+                     "\"sha256//\" and the base64 of a public key's SHA-256, "
+                     "or { config = \"<key>\" }", name, s->raw[6]);
+                return;
+            }
+            snprintf(e->ca, sizeof e->ca, "%s", pin);
+            e->ca_kind = 1;
+        }
+    }
+    snprintf(e->name, sizeof e->name, "%.32s", name);
+    m->nnet++;
+}
+
+static void pub_close(scan_t *s)
+{
+    app_manifest_t *m = s->m;
+    app_pub_t *p = &m->pub[m->npub];
+    char key[128], label[APP_LABEL_MAX + 2], unit[APP_UNIT_MAX + 2];
+    long ms = 0;
+
+    memset(p, 0, sizeof *p);
+    if (!s->given[0]) {
+        fail(s, "app.toml's [[publish]] %d has no key", m->npub + 1);
+        return;
+    }
+    if (string_value(s->raw[0], key, sizeof key) != 0 ||
+        !net_name_ok(key) || strlen(key) > APP_PUB_KEY_MAX) {
+        fail(s, "app.toml's [[publish]] key %.60s is not a key: a quoted "
+             "word of 1 to %d letters, digits and _", s->raw[0],
+             APP_PUB_KEY_MAX);
+        return;
+    }
+    if (app_pub(m, key)) {
+        fail(s, "app.toml lists [[publish]] %s twice", key);
+        return;
+    }
+    if (!s->given[1]) {
+        fail(s, "app.toml's [[publish]] %s has no label", key);
+        return;
+    }
+    if (label_of(s->raw[1], label, sizeof label) != 0) {
+        fail(s, "app.toml's [[publish]] %s label must be a quoted string of "
+             "1 to %d bytes", key, APP_LABEL_MAX);
+        return;
+    }
+    if (s->given[2] && (string_value(s->raw[2], unit, sizeof unit) != 0 ||
+                        !text_ok(unit, 1, APP_UNIT_MAX))) {
+        fail(s, "app.toml's [[publish]] %s unit must be a quoted string of 1 "
+             "to %d bytes", key, APP_UNIT_MAX);
+        return;
+    }
+    if (s->given[3] && (duration_of(s->raw[3], &ms) != 0 ||
+                        ms < APP_PUB_EVERY_MIN_MS)) {
+        fail(s, "app.toml's [[publish]] %s every %.20s is not a duration "
+             "from 1s to 24h, such as \"1m\"", key, s->raw[3]);
+        return;
+    }
+    snprintf(p->key, sizeof p->key, "%.32s", key);
+    p->every_ms = ms;
+    m->npub++;
+}
+
+int app_net_pin_ok(const char *s)
+{
+    static const char B64[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const char *b, *last;
+
+    if (!s || strncmp(s, "sha256//", 8) || strlen(s) != APP_NET_PIN_LEN)
+        return 0;
+    b = s + 8;
+    for (int i = 0; i < 43; i++)
+        if (!b[i] || !strchr(B64, b[i]))
+            return 0;
+    if (b[43] != '=')
+        return 0;
+    last = strchr(B64, b[42]);
+    return ((last - B64) & 3) == 0;
+}
+
 static void table_close(scan_t *s)
 {
     if (s->failed)
@@ -927,6 +1403,10 @@ static void table_close(scan_t *s)
         uses_close(s);
     else if (s->section == SEC_CONFIGS)
         config_close(s);
+    else if (s->section == SEC_NET)
+        net_close(s);
+    else if (s->section == SEC_PUB)
+        pub_close(s);
 }
 
 static void header(scan_t *s, char *l)
@@ -975,6 +1455,28 @@ static void header(scan_t *s, char *l)
         memset(s->given, 0, sizeof s->given);
         memset(s->raw, 0, sizeof s->raw);
         s->section = sec;
+        return;
+    }
+    if (array_of && !strcmp(path, "network")) {
+        if (s->m->nnet >= APP_MAX_NET) {
+            fail(s, "app.toml lists more than %d [[network]]", APP_MAX_NET);
+            return;
+        }
+        s->has_net = 1;
+        memset(s->given, 0, sizeof s->given);
+        memset(s->raw, 0, sizeof s->raw);
+        s->section = SEC_NET;
+        return;
+    }
+    if (array_of && !strcmp(path, "publish")) {
+        if (s->m->npub >= APP_MAX_PUB) {
+            fail(s, "app.toml lists more than %d [[publish]]", APP_MAX_PUB);
+            return;
+        }
+        s->has_pub = 1;
+        memset(s->given, 0, sizeof s->given);
+        memset(s->raw, 0, sizeof s->raw);
+        s->section = SEC_PUB;
         return;
     }
     if (array_of && !strcmp(path, "writes")) {
@@ -1062,10 +1564,16 @@ int app_manifest_parse(app_manifest_t *m, const char *text, char *why,
         else if (m->api == 1 && s.new_section)
             fail(&s, "app.toml's %s needs api 2, and it says api 1",
                  s.new_section);
-        else if (m->api == 2 && s.old_section)
-            fail(&s, "app.toml says api 2, which has no %s: name what the "
+        else if (m->api >= 2 && s.old_section)
+            fail(&s, "app.toml says api %d, which has no %s: name what the "
                  "App uses in [[uses]] and its settings in [[config]]",
-                 s.old_section);
+                 m->api, s.old_section);
+        else if (m->api < 3 && s.has_net)
+            fail(&s, "app.toml's [[network]] needs api 3, and it says api %d",
+                 m->api);
+        else if (m->api < 3 && s.has_pub)
+            fail(&s, "app.toml's [[publish]] needs api 3, and it says api %d",
+                 m->api);
         else
             for (int i = 0; i < m->nuses && !s.failed; i++) {
                 int found = 0;
@@ -1077,6 +1585,32 @@ int app_manifest_parse(app_manifest_t *m, const char *text, char *why,
                          "which no [[equipment]] declares", m->uses[i].name,
                          m->uses[i].equipment);
             }
+        for (int i = 0; i < m->nnet && !s.failed; i++) {
+            int text = 0;
+            if (m->net[i].kind != APP_HOST_CONFIG)
+                continue;
+            for (int k = 0; k < m->nconfig; k++)
+                if (!strcmp(m->config[k].key, m->net[i].host) &&
+                    m->config[k].type == APP_CFG_TEXT)
+                    text = 1;
+            if (!text)
+                fail(&s, "app.toml's [[network]] %s host names setting %s, "
+                     "which no [[config]] of type text declares",
+                     m->net[i].name, m->net[i].host);
+        }
+        for (int i = 0; i < m->nnet && !s.failed; i++) {
+            int text = 0;
+            if (m->net[i].ca_kind != 2)
+                continue;
+            for (int k = 0; k < m->nconfig; k++)
+                if (!strcmp(m->config[k].key, m->net[i].ca) &&
+                    m->config[k].type == APP_CFG_TEXT)
+                    text = 1;
+            if (!text)
+                fail(&s, "app.toml's [[network]] %s ca names setting %s, "
+                     "which no [[config]] of type text declares",
+                     m->net[i].name, m->net[i].ca);
+        }
     }
     return s.failed ? -1 : 0;
 }
@@ -1229,6 +1763,22 @@ const app_use_t *app_use(const app_manifest_t *m, const char *name)
     for (int k = 0; k < m->nuses; k++)
         if (!strcmp(m->uses[k].name, name))
             return &m->uses[k];
+    return NULL;
+}
+
+const app_net_t *app_net(const app_manifest_t *m, const char *name)
+{
+    for (int k = 0; k < m->nnet; k++)
+        if (!strcmp(m->net[k].name, name))
+            return &m->net[k];
+    return NULL;
+}
+
+const app_pub_t *app_pub(const app_manifest_t *m, const char *key)
+{
+    for (int k = 0; k < m->npub; k++)
+        if (!strcmp(m->pub[k].key, key))
+            return &m->pub[k];
     return NULL;
 }
 

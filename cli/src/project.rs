@@ -403,16 +403,40 @@ pub fn py_glue(mpy: &[u8], heap: i64) -> String {
     out
 }
 
-fn build_python(dir: &Path, out: &Path, memory_pages: i32) -> Result<(), Fail> {
+/// The MicroPython library a Python App links: libtowerpy-net.a, with
+/// tower.net_* and app_on_net, for an App whose app.toml lists [[network]];
+/// libtowerpy-pub.a, with tower.publish, for one that lists [[publish]];
+/// libtowerpy-net-pub.a for both; else libtowerpy.a (python/tower_py.c THE
+/// NETWORK says why there are several: a module that imports a newer call
+/// installs only on a runtime that serves it, so one library would hold
+/// every Python App to the newest).
+pub fn py_lib_name(nnet: i32, npub: i32) -> &'static str {
+    match (nnet > 0, npub > 0) {
+        (true, true) => "libtowerpy-net-pub.a",
+        (true, false) => "libtowerpy-net.a",
+        (false, true) => "libtowerpy-pub.a",
+        (false, false) => "libtowerpy.a",
+    }
+}
+
+fn build_python(dir: &Path, out: &Path, memory_pages: i32, nnet: i32, npub: i32) -> Result<(), Fail> {
     let wasi = wasi_sdk();
     let clang = wasi.join("bin").join(format!("clang{}", std::env::consts::EXE_SUFFIX));
     let py = tower_py();
-    let lib = py.join("lib").join("libtowerpy.a");
+    let lib = py.join("lib").join(py_lib_name(nnet, npub));
     let mpy_cross = py.join("bin").join(format!("mpy-cross{}", std::env::consts::EXE_SUFFIX));
     if !clang.is_file() {
         return Err(could_not(format!(
             "no wasi-sdk at {} (set WASI_SDK): a Python App is linked with wasi-sdk's clang - or build it in the SDK's image",
             wasi.display()
+        )));
+    }
+    if (nnet > 0 || npub > 0) && !lib.is_file() && py.join("lib").join("libtowerpy.a").is_file() {
+        return Err(could_not(format!(
+            "{} has no {}, which an App that lists {} links: it is the MicroPython of an older SDK - rebuild it with the SDK's python/build.sh, or build in the SDK's image",
+            py.display(),
+            py_lib_name(nnet, npub),
+            if npub > 0 { "[[publish]]" } else { "[[network]]" }
         )));
     }
     if !lib.is_file() || !mpy_cross.is_file() {
@@ -473,7 +497,7 @@ pub fn build(dir: &Path) -> Result<(PathBuf, Vec<u8>), Fail> {
     match lang {
         Lang::C => build_c(dir, &out)?,
         Lang::Rust => build_rust(dir, &out)?,
-        Lang::Python => build_python(dir, &out, m.memory_pages)?,
+        Lang::Python => build_python(dir, &out, m.memory_pages, m.nnet, m.npub)?,
     }
     let bytes = fs::read(&out).map_err(|e| io("read", &out, e))?;
     match module::check(&bytes, m.memory_pages as u64) {
@@ -492,6 +516,16 @@ pub fn build(dir: &Path) -> Result<(PathBuf, Vec<u8>), Fail> {
             if module::uses_asks(&bytes) {
                 println!("{}", module::asks_note());
             }
+            if module::uses_net(&bytes) {
+                println!("{}", module::net_note());
+            }
+            if module::uses_pub(&bytes) {
+                if m.npub == 0 {
+                    let _ = fs::remove_file(&out);
+                    return Err(refused(module::PUB_UNLISTED.to_string()));
+                }
+                println!("{}", module::pub_note());
+            }
             Ok((out, bytes))
         }
         Err(why) => {
@@ -508,7 +542,15 @@ pub fn check(dir: &Path) -> Result<(), Fail> {
     let m = manifest_of(dir)?;
     // Each api's own sections: api 2 names what the App uses by meaning,
     // api 1 names tags (apps.h, THE MANIFEST'S TWO SHAPES).
-    if m.api >= 2 {
+    if m.api >= 3 {
+        // api 3 is api 2's shape plus [[network]] and [[publish]] (apps.h,
+        // THE MANIFEST'S API 3): the same line, where the App may connect
+        // and what it sends to the platform.
+        println!(
+            "app.toml: {} {}, api {}, memory_pages {}, tick_ms {}, {} equipment, {} uses, {} settings, {} network, {} publish - the router takes it",
+            m.name, m.version, m.api, m.memory_pages, m.tick_ms, m.nequipment, m.nuses, m.nconfig, m.nnet, m.npub
+        );
+    } else if m.api >= 2 {
         println!(
             "app.toml: {} {}, api {}, memory_pages {}, tick_ms {}, {} equipment, {} uses, {} settings - the router takes it",
             m.name, m.version, m.api, m.memory_pages, m.tick_ms, m.nequipment, m.nuses, m.nconfig
@@ -541,6 +583,15 @@ pub fn check(dir: &Path) -> Result<(), Fail> {
                 }
                 if module::uses_asks(&b) {
                     println!("{}", module::asks_note());
+                }
+                if module::uses_net(&b) {
+                    println!("{}", module::net_note());
+                }
+                if module::uses_pub(&b) {
+                    if m.npub == 0 {
+                        return Err(refused(module::PUB_UNLISTED.to_string()));
+                    }
+                    println!("{}", module::pub_note());
                 }
             }
             Err(why) => return Err(refused(format!("the router would refuse build/app.wasm:\n  {}", why.join("\n  ")))),

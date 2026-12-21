@@ -9,13 +9,104 @@ ran before and does not now. A page that describes something new or changed carr
 The top entry, *Next release*, holds what is in the SDK's repository and not yet in a
 version. It becomes the next version's entry when that version is cut.
 
-## Next release
+## 0.3.3 - 2026-12-21
+
+Needs **edge-runtime 1.2~beta.6** on the router for an App whose `app.toml` lists
+`[[publish]]` or that calls `publish`. Tower installs such an App only on a router with that
+runtime or newer. Every other App runs where 0.3.2 ran.
 
 **Added**
 
+- [`[[publish]]`](manifest.md#publish) in an api-3 `app.toml`: each value your App sends to the
+  customer's dashboards, by key, label, unit and how often. `publish("<key>", value)` in C
+  ([`tower_publish`](host-api.md#publish)), Rust (`tower_app::publish`) and Python
+  (`tower.publish`, in an App that lists `[[publish]]`) sends it, with no `[[network]]` entry,
+  under the platform key `app_<App name>.<key>`. A value sooner than the table's `every` is
+  dropped and counted. `tower-app check` reads the tables and counts them, and says when a
+  module imports `publish`. The values reach the platform from routers with Edge Light 13.7
+  and edge-runtime 1.2.0 or newer in bus mode whose collector Tower configures; Tower refuses a new App name whose keys would be
+  another App's ([`[[publish]]`](manifest.md#publish)).
+
+**Changed**
+
+- The SDK's [CI workflow](ci.md) uses `actions/checkout@v5` and `actions/upload-artifact@v6`,
+  which run on Node.js 24: GitHub warns about actions that still run on Node.js 20. Nothing in
+  your workflow file changes.
+
+What Tower does with the network entries of a version you send (no SDK change):
+
+- Each customer's administrator approves an api-3 version's
+  [`[[network]]`](manifest.md#network) entries for their routers, with a monthly data limit
+  (500 MB unless they set another, or none). Tower installs and updates the version on none
+  of their routers before that, and a later version whose entries are all approved needs no
+  new approval. A dev build connects with no approval and no limit, as before. A host or pin
+  an administrator types into a setting an entry names is held to the manifest's rule for one
+  when it is saved.
+- Tower shows what an App sent and received each month, per entry, with its refusals, to the
+  customer on the router's Apps tab, and a version's sums across routers on your My Apps (no
+  router named). The customer's administrator can switch an App's network off on one router,
+  and Hillcrest on every router; the App then gets `OFF` for every connection it asks for
+  ([What Tower shows](network.md#what-tower-shows)).
+
+## 0.3.2 - 2026-12-20
+
+Needs **edge-runtime 1.2~beta.5** on the router for an App that connects (it imports
+`net_connect`, `net_send`, `net_recv` or `net_close`). Tower installs such an App only on a
+router with that runtime or newer. An App that does not connect runs where 0.3.1 ran.
+
+**Added**
+
+- `api = 3` and [`[[network]]`](manifest.md#network) in `app.toml`: the places on the internet an
+  App may connect to, each by name, protocol, host, port and purpose. `tower-app check` reads
+  them with the router's parser and counts them in its summary. Tower takes an api-3 version,
+  and its reviewer sees each network entry; a version that adds or changes one always waits for
+  a person. Routers open the entries once a customer's administrator approves them, which comes
+  with a later Tower release. Routers from
+  edge-runtime 1.2~beta.3 read api 3 and connect nothing; an older runtime refuses the manifest
+  with "asks for api 3".
+- [The network calls](network.md): `net_connect`, `net_send`, `net_recv`, `net_close` and the
+  `app_on_net` export, with their events and reasons, in C (`tower.h`), Rust (`net_connect`,
+  `NetEvent`, `NetReason`) and Python (`tower.net_connect`, `on_net`). The router resolves the
+  entry's host, refuses the router itself, its local networks, the VPN and Tower, does TLS for a
+  `"tls"` entry - the server's certificate checked against the router's CA bundle or the entry's
+  `ca` pin - and counts every byte. The calls need edge-runtime 1.2~beta.5. `tower-app check`
+  and `build` say when a module uses them and which runtime it needs. A
+  [dev build](network.md#dev-builds) connects to any public internet host by protocol, with no
+  data limit, and never to a private address.
+- [`tower-app run`](testing.md#the-network) runs the network under the router's own checks: on
+  for an App that lists `[[network]]`, `--network on|dev|off` to choose, and what each entry
+  sent, received, opened and was refused once the run ends. Its connections are real. A `#`
+  comment in the grants file is read as the router reads it.
+- [level-post](samples.md#level-post), a sample that sends a tank's level to an HTTPS endpoint
+  an administrator types in its settings, reading past an interim `1xx` to the final status.
+- Delist an App from My Apps (More, Delist...) with a reason for customers, and Relist it with
+  the last approved version; while delisted Tower takes no version of it. See
+  [Delist an App](packing.md#how-review-works).
+
+**Breaking**
+
+- Rust: `Error` has a new variant, `Closed` (`TOWER_E_CLOSED`, -10). A `match` on `Error` that
+  names every variant and has no `_` arm needs one for it.
+
+## 0.3.1 - 2026-12-19
+
+Runs where 0.3.0 ran: no new router runtime.
+
+**Added**
+
+- [A latch Tower turns off](settings.md#a-latch-tower-turns-off): an App with a router
+  `enable` switch that publishes `app.<name>.latched` as 1 has `enable` turned off on that
+  router by Tower, so the latch survives a reboot that empties the App's store. Needs
+  edge-runtime 1.2~beta.1.
+- `app_on_config` ([When a change reaches your App](settings.md#when-a-change-reaches-your-app)):
+  an optional export the router calls when Tower changes the App's settings, with `config_get`
+  handing over the new values and no restart. An App that does not export it is restarted
+  onto its new settings, and a change to its mappings restarts any App. Needs edge-runtime
+  1.2~beta.1; an older runtime never calls it. `tower-app check` accepts it as `() -> ()`.
 - Emails from Tower about each version you send - received, checks failed, changes asked,
-  refused, in the catalog, allowed for your customers, dev build ready - once Hillcrest turns
-  them on ([How review works](packing.md#how-review-works)).
+  refused, in the catalog, allowed for your customers, dev build ready - each on unless
+  Hillcrest turns it off, and each one you can stop for yourself under **Emails** on My Apps
+  ([How review works](packing.md#how-review-works)).
 - [Settings from your software](settings-api.md): read an App's settings on one router and
   change its router settings through Tower's API, with a key that has the App settings tick.
 - *See the checks* on My Apps in Tower: each version's checks, what each said, and its build
@@ -27,6 +118,13 @@ version. It becomes the next version's entry when that version is cut.
 - [Dev builds](ci.md#dev-builds): a version spelled `1.2.0-dev.3` goes to your customers'
   test routers once Tower's checks pass, with no review, and the workflow's `dev-builds: true`
   sends `<version>-dev.<run number>` on every push to the default branch ([Packing](packing.md#submit)).
+
+**Changed**
+
+- "License" is spelled the US way on these pages, in the templates' READMEs and on My Apps,
+  where the crates' check is now *Licenses*. A C or Python App's Audit and Licenses
+  checks say "Rust Apps only." where they said "A C App pulls in no crates." or "A Python App
+  pulls in no packages."
 
 ## 0.3.0 - 2026-12-17
 
@@ -103,6 +201,11 @@ Tower knows which runtime each router has and holds an App back from one that is
 
 | edge-runtime | Date | What it brings for Apps |
 |---|---|---|
+| 1.2~beta.5 | 2026-12-20 | A `tls` entry connects: the router does TLS 1.2 with its own CA bundle (a router whose firmware has none gets one in the package), checks the host name and the certificate's dates, and trusts a partner's own CA through the entry's `ca` pin. An App that opens connections now needs this runtime. |
+| 1.2~beta.4 | 2026-12-20 | An api-3 App connects out over TCP or UDP to the hosts its `[[network]]` tables list, once Tower turns its network on for the router; the router blocks its own LAN, VPN and Tower's host and counts every byte. TLS comes with the next runtime. |
+| 1.2~beta.3 | 2026-12-20 | Reads `api = 3` and its `[[network]]` entries, and refuses a manifest that lists them wrongly with the same sentence Tower and `tower-app check` give; nothing opens a connection yet. |
+| 1.2~beta.2 | 2026-12-19 | A settings change the router has no memory to hold for a restarting App waits and is tried again a second later. |
+| 1.2~beta.1 | 2026-12-19 | An App's `app.<name>.latched` reaches Tower, which turns its `enable` off; a delivered settings change reaches a running App, in `app_on_config` or by a restart. |
 | 1.1 | 2026-12-18 | The stable cut of 1.1~beta.8. |
 | 1.1~beta.8 | 2026-12-17 | Fresh reads, a write's answer and the store (SDK 0.3.0). |
 | 1.1~beta.2 | 2026-12-12 | A 256 KiB engine stack for Python Apps. C and Rust Apps keep 16 KiB. |

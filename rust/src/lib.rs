@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! tower-app: writing a Tower App in Rust, host API version 1.
 //!
-//! The Rust face of `tower.h` (agent-c/apps-sdk/tower.h): the same eleven
+//! The Rust face of `tower.h` (agent-c/apps-sdk/tower.h): the same fifteen
 //! host functions, imported from module `tower`, with the same numbers -
 //! qualities, refusals and log levels. `tests::numbers_are_tower_h_s` reads
 //! tower.h itself and fails when the two disagree, so the header stays the
@@ -25,7 +25,12 @@
 //! a setting is Tower's value for this router or fleet, else the
 //! [[config]] default.
 //!
-//! An App exports `app_init` and `app_tick` (and optionally `app_on_tag`)
+//! An App exports `app_init` and `app_tick` (and optionally `app_on_tag`,
+//! and from edge-runtime 1.2~beta.1 `app_on_config()`, called when Tower
+//! changed its settings and `config_get` hands over the new values, and
+//! at api 3 `app_on_net(handle: i32, event: i32, why: i32)` for its
+//! connections - [`NetEvent::from_raw`] and [`NetReason::from_raw`] read
+//! the two numbers)
 //! itself, with `#[no_mangle] pub extern "C" fn` - the starter
 //! `tower-app new --lang rust` writes shows the shape.
 //!
@@ -81,14 +86,17 @@ pub enum Error {
     BadArg,
     /// -6: a write outside its allowed range.
     Range,
-    /// -7: a write inside its min_interval_ms, a read_now too soon, or a
-    /// store_set within a minute of that key's last change.
+    /// -7: a write inside its min_interval_ms, a read_now too soon, a
+    /// store_set within a minute of that key's last change, or a publish
+    /// inside its key's every.
     TooSoon,
     /// -8 (app_on_reply only): the Modbus module answered that the read or
     /// the write failed.
     Failed,
     /// -9 (app_on_reply only): no answer within 10 s.
     NoAnswer,
+    /// -10 (api 3): the connection has ended.
+    Closed,
     /// A negative number this crate does not know: a newer host's.
     Other(i32),
 }
@@ -105,6 +113,7 @@ impl Error {
             -7 => Error::TooSoon,
             -8 => Error::Failed,
             -9 => Error::NoAnswer,
+            -10 => Error::Closed,
             n => Error::Other(n),
         }
     }
@@ -121,6 +130,7 @@ impl Error {
             Error::TooSoon => -7,
             Error::Failed => -8,
             Error::NoAnswer => -9,
+            Error::Closed => -10,
             Error::Other(n) => n,
         }
     }
@@ -161,6 +171,12 @@ pub mod sys {
         pub fn write_req(use_: *const u8, len: i32, value: f64) -> i32;
         pub fn store_get(key: *const u8, len: i32, out: *mut f64) -> i32;
         pub fn store_set(key: *const u8, len: i32, value: f64) -> i32;
+        // The network (tower.h; api 3, edge-runtime 1.2~beta.5 on).
+        pub fn net_connect(name: *const u8, nlen: i32, host: *const u8, hlen: i32, port: i32) -> i32;
+        pub fn net_send(handle: i32, buf: *const u8, len: i32) -> i32;
+        pub fn net_recv(handle: i32, buf: *mut u8, cap: i32) -> i32;
+        pub fn net_close(handle: i32) -> i32;
+        pub fn publish(key: *const u8, len: i32, v: f64) -> i32;
     }
 }
 
@@ -195,6 +211,11 @@ pub mod sys {
     pub unsafe fn write_req(_: *const u8, _: i32, _: f64) -> i32 { panic!("{}", ONLY) }
     pub unsafe fn store_get(_: *const u8, _: i32, _: *mut f64) -> i32 { panic!("{}", ONLY) }
     pub unsafe fn store_set(_: *const u8, _: i32, _: f64) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn net_connect(_: *const u8, _: i32, _: *const u8, _: i32, _: i32) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn net_send(_: i32, _: *const u8, _: i32) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn net_recv(_: i32, _: *mut u8, _: i32) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn net_close(_: i32) -> i32 { panic!("{}", ONLY) }
+    pub unsafe fn publish(_: *const u8, _: i32, _: f64) -> i32 { panic!("{}", ONLY) }
 }
 
 fn len_of(s: &str) -> i32 {
@@ -319,6 +340,206 @@ pub fn store_set(key: &str, value: f64) -> Result<(), Error> {
         Err(Error::from_raw(r))
     } else {
         Ok(())
+    }
+}
+
+/// Send a value to the platform as one of app.toml's `[[publish]]` keys
+/// (api 3, edge-runtime 1.2~beta.6 or newer; tower.h `tower_publish`).
+/// `Ok(())` when it went, or when a key with no `every` is given the value
+/// it last sent; [`Error::TooSoon`] when it came inside the key's `every`
+/// (or within a second of its last change) and was dropped - publish
+/// again later; [`Error::Refused`] for a key app.toml does not list;
+/// [`Error::BadArg`] for a value that is not a finite number.
+pub fn publish(key: &str, value: f64) -> Result<(), Error> {
+    let r = unsafe { sys::publish(key.as_ptr(), len_of(key), value) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(())
+    }
+}
+
+/// What happened to a connection: `app_on_net(handle, event, why)`'s
+/// event (tower.h TOWER_NET_*).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetEvent {
+    /// 1: open (for a tls entry: and the server's certificate trusted).
+    Connected,
+    /// 2: bytes are waiting for [`net_recv`].
+    Readable,
+    /// 3: the send buffer has room again.
+    Writable,
+    /// 4: it ended; the reason says how.
+    Closed,
+    /// 5: it never opened; the reason says why.
+    Refused,
+    /// A number this crate does not know: a newer host's.
+    Other(i32),
+}
+
+impl NetEvent {
+    pub fn from_raw(e: i32) -> NetEvent {
+        match e {
+            1 => NetEvent::Connected,
+            2 => NetEvent::Readable,
+            3 => NetEvent::Writable,
+            4 => NetEvent::Closed,
+            5 => NetEvent::Refused,
+            n => NetEvent::Other(n),
+        }
+    }
+
+    /// The number tower.h gives this event.
+    pub fn raw(self) -> i32 {
+        match self {
+            NetEvent::Connected => 1,
+            NetEvent::Readable => 2,
+            NetEvent::Writable => 3,
+            NetEvent::Closed => 4,
+            NetEvent::Refused => 5,
+            NetEvent::Other(n) => n,
+        }
+    }
+}
+
+/// Why a connection was refused or closed: `app_on_net`'s third argument
+/// (tower.h TOWER_NET_R_*, the router's apps_net.h APP_NET_R_*).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetReason {
+    /// 0: no reason (connected, readable, writable).
+    None,
+    /// 1: no such [[network]] table, or a host or port outside it.
+    NotListed,
+    /// 2: every address is one no App reaches (the router, its LAN, a VPN, Tower),
+    /// or an open connection's route moved so its address is one now.
+    Blocked,
+    /// 3: four new connections a minute.
+    Limit,
+    /// 4: the month's data limit.
+    Data,
+    /// 5: the network is off for this App on this router.
+    Off,
+    /// 6: the name did not resolve.
+    Dns,
+    /// 7: no connection within 10 s.
+    Timeout,
+    /// 8: every address refused it.
+    Failed,
+    /// 9: nothing moved for 10 minutes.
+    Idle,
+    /// 10: the far end closed.
+    Peer,
+    /// 11: the connection failed once open.
+    Error,
+    /// 12: a tls entry on a runtime without TLS.
+    NoTls,
+    /// 13: the TLS handshake failed, or the server's certificate is not trusted.
+    Tls,
+    /// 14: no CA bundle on the router and no `ca` pin on the entry.
+    NoCa,
+    /// A number this crate does not know: a newer host's.
+    Other(i32),
+}
+
+impl NetReason {
+    const ALL: [NetReason; 15] = [
+        NetReason::None,
+        NetReason::NotListed,
+        NetReason::Blocked,
+        NetReason::Limit,
+        NetReason::Data,
+        NetReason::Off,
+        NetReason::Dns,
+        NetReason::Timeout,
+        NetReason::Failed,
+        NetReason::Idle,
+        NetReason::Peer,
+        NetReason::Error,
+        NetReason::NoTls,
+        NetReason::Tls,
+        NetReason::NoCa,
+    ];
+
+    pub fn from_raw(r: i32) -> NetReason {
+        if r >= 0 && (r as usize) < NetReason::ALL.len() {
+            NetReason::ALL[r as usize]
+        } else {
+            NetReason::Other(r)
+        }
+    }
+
+    /// The number tower.h gives this reason.
+    pub fn raw(self) -> i32 {
+        match self {
+            NetReason::Other(n) => n,
+            known => NetReason::ALL.iter().position(|r| *r == known).unwrap_or(0) as i32,
+        }
+    }
+}
+
+/// A connection's handle: what [`net_connect`] returns and what
+/// `app_on_net(handle, event, why)` is called with.
+pub type Conn = i32;
+
+/// Start a connection to the `[[network]]` table `name`, at its own host
+/// and port (tower.h `net_connect`; api 3, edge-runtime 1.2~beta.5 on). The
+/// handle comes back at once; whether it opens comes to the App's
+/// `app_on_net`, which it must export. [`Error::Full`] is 8 open.
+pub fn net_connect(name: &str) -> Result<Conn, Error> {
+    net_connect_to(name, "", 0)
+}
+
+/// [`net_connect`] naming the host (inside the table's network, or "" for
+/// its own) and the port (inside its range, or 0 for its one port).
+pub fn net_connect_to(name: &str, host: &str, port: u16) -> Result<Conn, Error> {
+    let r = unsafe { sys::net_connect(name.as_ptr(), len_of(name), host.as_ptr(), len_of(host), port as i32) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(r)
+    }
+}
+
+/// Queue bytes (for udp: one datagram): how many were taken - for tcp and
+/// tls fewer when the 64 KB buffer had room for only part - and
+/// [`Error::Full`] when it has no room (udp: not for the whole datagram);
+/// [`NetEvent::Writable`] says when there is room. [`Error::Closed`] once
+/// it ended.
+pub fn net_send(conn: Conn, data: &[u8]) -> Result<usize, Error> {
+    let r = unsafe { sys::net_send(conn, data.as_ptr(), len_of_bytes(data)) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(r as usize)
+    }
+}
+
+/// What has come, into `buf` (udp: one datagram): its length, 0 for nothing
+/// yet - it never waits. [`Error::Closed`] once it ended.
+pub fn net_recv(conn: Conn, buf: &mut [u8]) -> Result<usize, Error> {
+    let r = unsafe { sys::net_recv(conn, buf.as_mut_ptr(), len_of_bytes(buf)) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(r as usize)
+    }
+}
+
+/// End the connection and free its handle.
+pub fn net_close(conn: Conn) -> Result<(), Error> {
+    let r = unsafe { sys::net_close(conn) };
+    if r < 0 {
+        Err(Error::from_raw(r))
+    } else {
+        Ok(())
+    }
+}
+
+fn len_of_bytes(b: &[u8]) -> i32 {
+    if b.len() > i32::MAX as usize {
+        i32::MAX
+    } else {
+        b.len() as i32
     }
 }
 
@@ -541,6 +762,21 @@ mod tests {
         assert_eq!(Error::TooSoon.raw(), want("TOWER_E_TOO_SOON"));
         assert_eq!(Error::Failed.raw(), want("TOWER_E_FAILED"));
         assert_eq!(Error::NoAnswer.raw(), want("TOWER_E_NO_ANSWER"));
+        assert_eq!(Error::Closed.raw(), want("TOWER_E_CLOSED"));
+        assert_eq!(NetEvent::Connected.raw(), want("TOWER_NET_CONNECTED"));
+        assert_eq!(NetEvent::Readable.raw(), want("TOWER_NET_READABLE"));
+        assert_eq!(NetEvent::Writable.raw(), want("TOWER_NET_WRITABLE"));
+        assert_eq!(NetEvent::Closed.raw(), want("TOWER_NET_CLOSED"));
+        assert_eq!(NetEvent::Refused.raw(), want("TOWER_NET_REFUSED"));
+        // Every TOWER_NET_R_* in order, and one this crate names for each.
+        let reasons: Vec<&(String, i32)> = d.iter().filter(|(k, _)| k.starts_with("TOWER_NET_R_")).collect();
+        assert_eq!(reasons.len(), NetReason::ALL.len());
+        for (k, v) in reasons {
+            assert!(!matches!(NetReason::from_raw(*v), NetReason::Other(_)), "{} = {} is not in NetReason", k, v);
+            assert_eq!(NetReason::from_raw(*v).raw(), *v);
+        }
+        assert_eq!(NetReason::NoCa.raw(), want("TOWER_NET_R_NO_CA"));
+        assert_eq!(NetReason::Tls.raw(), want("TOWER_NET_R_TLS"));
         assert_eq!(Level::Debug as i32, want("TOWER_DEBUG"));
         assert_eq!(Level::Info as i32, want("TOWER_INFO"));
         assert_eq!(Level::Warn as i32, want("TOWER_WARN"));
@@ -587,7 +823,7 @@ mod tests {
 
     #[test]
     fn errors_round_trip() {
-        for n in -10..0 {
+        for n in -11..0 {
             assert_eq!(Error::from_raw(n).raw(), n);
         }
     }

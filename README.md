@@ -8,7 +8,8 @@ The SDK for building Apps that run on Tower-managed routers: the host API in C (
 **This repository is a mirror.** It is written by Hillcrest's own CI from the repository where
 the SDK is developed, beside the router software it must match, one commit here for each commit
 there that changed it ("Tower <commit>"). Changes made here are overwritten by the next one;
-send them to Hillcrest instead.
+send them to Hillcrest instead. Issues and pull requests here are not monitored: send a change,
+a question or a bug to Hillcrest, and a security problem as `SECURITY.md` says.
 
 ## Building and testing
 

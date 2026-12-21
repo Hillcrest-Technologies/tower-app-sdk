@@ -1,0 +1,50 @@
+# level-post: a tank's level, sent to an HTTPS endpoint (app.toml api 3).
+name = "level-post"
+version = "1.0.0"
+api = 3
+description = "Sends a tank's level to an HTTPS endpoint."
+memory_pages = 2
+tick_ms = 1000
+
+[[equipment]]
+key = "tank"
+label = "Tank level sensor"
+
+[[uses]]
+name = "level"
+label = "Tank level"
+equipment = "tank"
+access = "read"
+
+# The customer's administrator types the endpoint's host name; the router
+# holds it to the same rules as a host written here.
+[[config]]
+key = "endpoint_host"
+label = "Endpoint host"
+type = "text"
+default = ""
+scope = "router"
+
+[[config]]
+key = "path"
+label = "Path to post to"
+type = "text"
+default = "/"
+scope = "router"
+
+[[config]]
+key = "every"
+label = "Send every"
+type = "duration"
+min = "10s"
+max = "24h"
+default = "60s"
+scope = "router"
+
+[[network]]
+name = "endpoint"
+direction = "out"
+protocol = "tls"
+host = { config = "endpoint_host" }
+port = 443
+purpose = "Send the tank's level"

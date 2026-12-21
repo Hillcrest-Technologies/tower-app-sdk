@@ -86,7 +86,7 @@ Exit codes: 0 done, 1 refused, 2 could not.
   `[[app]]` sections in runtime.conf's format (`run/grants.conf` by default); `[config]`
   values are app.toml's. Where the host cannot run (macOS, Windows, or Linux without
   the binaries) it runs inside the SDK's image, `tower-app-sdk:<version>`, which is built
-  once with `docker build -t tower-app-sdk:0.3.0 -f agent-c/apps-sdk/docker/Dockerfile .`
+  once with `docker build -t tower-app-sdk:0.3.3 -f agent-c/apps-sdk/docker/Dockerfile .`
   from the repository's root.
 
   A tags file for tank-alarm, and a grants file for an App that writes:

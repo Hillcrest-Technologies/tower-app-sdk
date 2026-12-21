@@ -33,6 +33,9 @@ typedef struct {
     int  nwrites;
     int  nequipment;                 /* api 2 */
     int  nuses;                      /* api 2 */
+    int  nnet;                       /* api 3: [[network]] */
+    int  npub;                       /* api 3: [[publish]] */
+    char pub_keys[APP_MAX_PUB][APP_PUB_KEY_MAX + 1];  /* their keys */
 } tower_app_summary_t;
 
 /* app.toml at path: 0 with out filled, or -1 with the router's sentence. */
@@ -59,6 +62,11 @@ int tower_app_manifest_load(const char *path, char *why, size_t whysz,
         out->nwrites = m->nwrites;
         out->nequipment = m->nequipment;
         out->nuses = m->nuses;
+        out->nnet = m->nnet;
+        out->npub = m->npub;
+        for (int i = 0; i < m->npub && i < APP_MAX_PUB; i++)
+            snprintf(out->pub_keys[i], sizeof out->pub_keys[i], "%s",
+                     m->pub[i].key);
     }
     free(m);
     return r;

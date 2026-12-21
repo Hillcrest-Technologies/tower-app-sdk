@@ -30,6 +30,7 @@
 #define APP_E_TOO_SOON      (-7)
 #define APP_E_FAILED        (-8)
 #define APP_E_NO_ANSWER     (-9)
+#define APP_E_CLOSED        (-10)
 
 #define APP_ASK_MS           10000
 #define APP_ASKS_MAX         16
@@ -42,6 +43,7 @@
 #define APP_STORE_MIN_MS     60000
 
 #define APP_STATE_VERSION    1
+#define APP_NET_STATE_VERSION 1
 #define APP_STATE_LISTED     12
 #define APP_STATE_BYTES      2048
 #define APP_STATE_DIR        "/tmp/tower-apps"
@@ -73,7 +75,7 @@ typedef struct {
 } app_write_t;
 
 #define APP_MANIFEST_API_MIN 1
-#define APP_MANIFEST_API_MAX 2
+#define APP_MANIFEST_API_MAX 3
 #define APP_LABEL_MAX        64
 #define APP_DESC_MAX         200
 #define APP_UNIT_MAX         15
@@ -103,6 +105,42 @@ typedef struct {
     long   min_interval_ms;
 } app_use_t;
 
+#define APP_MAX_NET          16
+#define APP_NET_NAME_MAX     32
+#define APP_NET_HOST_MAX     253
+#define APP_NET_PURPOSE_MAX  120
+#define APP_NET_PORT_SPAN    100
+#define APP_NET_V4_PREFIX    24
+#define APP_NET_V6_PREFIX    56
+#define APP_NET_PIN_LEN      52
+
+enum { APP_NET_TCP = 1, APP_NET_UDP, APP_NET_TLS };
+enum { APP_HOST_NAME = 1, APP_HOST_IP4, APP_HOST_IP6, APP_HOST_CONFIG };
+enum { APP_HOST_OK = 0, APP_HOST_BAD, APP_HOST_WILDCARD, APP_HOST_WIDE,
+       APP_HOST_BITS, APP_HOST_NEVER, APP_HOST_MAPPED };
+
+typedef struct {
+    char name[APP_NET_NAME_MAX + 1];
+    int  protocol;
+    int  kind;
+    char host[APP_NET_HOST_MAX + 1];
+    unsigned char addr[16];
+    int  prefix;
+    int  port_lo, port_hi;
+    int  ca_kind;
+    char ca[APP_CONFIG_KEY_MAX > APP_NET_PIN_LEN + 1 ? APP_CONFIG_KEY_MAX
+                                                    : APP_NET_PIN_LEN + 1];
+} app_net_t;
+
+#define APP_MAX_PUB          32
+#define APP_PUB_KEY_MAX      32
+#define APP_PUB_EVERY_MIN_MS 1000
+
+typedef struct {
+    char key[APP_PUB_KEY_MAX + 1];
+    long every_ms;
+} app_pub_t;
+
 typedef struct {
     char name[APP_NAME_MAX + 1];
     char version[APP_VERSION_MAX + 1];
@@ -119,6 +157,10 @@ typedef struct {
     int  nequipment;
     app_use_t uses[APP_MAX_USES];
     int  nuses;
+    app_net_t net[APP_MAX_NET];
+    int  nnet;
+    app_pub_t pub[APP_MAX_PUB];
+    int  npub;
 } app_manifest_t;
 
 typedef struct {
@@ -137,7 +179,12 @@ typedef struct {
     int         nuses;
     app_config_t values[APP_MAX_CONFIG];
     int         nvalues;
+    int         network;
+    long        data_limit_mb;
 } app_grant_set_t;
+
+enum { APP_NET_OFF = 0, APP_NET_ON, APP_NET_DEV };
+#define APP_DATA_LIMIT_MB_MAX 1048576L
 
 typedef struct {
     app_grant_set_t app[APP_MAX_GRANT_SETS];
@@ -156,6 +203,10 @@ int  app_may_publish(const app_manifest_t *m, const char *name);
 const char *app_config(const app_manifest_t *m, const char *key);
 int  app_config_key_valid(const char *k);
 const app_use_t *app_use(const app_manifest_t *m, const char *name);
+const app_net_t *app_net(const app_manifest_t *m, const char *name);
+const app_pub_t *app_pub(const app_manifest_t *m, const char *key);
+int  app_net_host_parse(const char *s, app_net_t *out);
+int  app_net_pin_ok(const char *s);
 
 int  app_grants_parse(app_grants_t *g, const char *text, char *why,
                       size_t whysz);

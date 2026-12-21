@@ -11,7 +11,8 @@ stand-in: it holds the values your file gives it, answers `read_now` with them, 
 each write (`--writes take`, the default: it reads back what was written, and the next
 row that changes that tag moves it again), ignores it (`--writes ignore`: it answers and
 reads back the value it held, a drive that did not move) or refuses it (`--writes
-refuse`). Nothing reaches a drive, a port or a network.
+refuse`). Nothing reaches a drive or a port; an App that lists `[[network]]` reaches the
+places it lists for real ([The network](#the-network)).
 
 ```sh
 tower-app run                       # build, then run with run/tags.csv and run/grants.conf
@@ -19,11 +20,13 @@ tower-app run --tags my-day.csv     # another tags file
 tower-app run --hold 3 --ticks 40   # each row for three ticks; stop 40 ticks in
 tower-app run --no-build            # run build/app.wasm as it is
 tower-app run --writes ignore       # a drive that answers each write and does not move
+tower-app run --network off        # as a router before Tower turns the network on
 ```
 
 On macOS and Windows, and on Linux without the host installed, `run` runs inside the SDK's
 Docker image by itself. Files you pass must be inside the project directory, which is all the
-container sees. `run` looks for the image `tower-app-sdk:<SDK version>` (set `TOWER_APP_IMAGE` to
+container sees. `run` looks for the image `tower-app-sdk:<SDK version>` (tag the image you pulled,
+`ghcr.io/hillcrest-technologies/tower-app-sdk:<SDK version>`, with that name, or set `TOWER_APP_IMAGE` to
 use another), and tells you if Docker or the image is missing. The image builds for 64-bit
 Intel and AMD machines (x86-64) and for 64-bit Arm (arm64, such as Apple silicon); the arm64
 build has not been tried yet.
@@ -160,3 +163,42 @@ App's writes were not approved.
 
 Settings come from your `app.toml`'s `[config]`, read by the router's host exactly as on a
 router. To try other values, edit them there.
+
+## The network { #the-network }
+
+!!! info "Since SDK 0.3.2"
+    The network in `run` came with SDK 0.3.2 ([Changelog](changelog.md#032-2026-12-20)).
+
+An App that lists [`[[network]]`](manifest.md#network) connects for real in a run: the router's
+own network engine opens its connections, with the same checks a router makes - only the
+entries `app.toml` lists, never this computer, its local networks or a VPN, the limits, and
+TLS against the router's CA bundle. Each refusal is a line in the App's log.
+
+Whether the network is on is a router's `network` setting, which Tower writes. In a run it is,
+in order:
+
+| From | Values |
+|---|---|
+| `--network` | `on`: the entries `app.toml` lists. `dev`: a dev build's network, any public host and no data limit (never a private address, this computer, its local networks or a VPN). `off`: every connect is refused with `OFF` |
+| your grants file | `network = "on"` (or `"dev"`, `"off"`) in your App's `[[app]]` section, and `data_limit_mb = 500` for a monthly limit |
+| neither | `on` for an App that lists `[[network]]`, and `run` says so |
+
+When the run ends it prints what each entry sent, received, opened and was refused:
+
+```
+--- level-post's network (this run):
+  endpoint: sent 792 bytes, received 10351, 2 connections opened, 0 failed, 0 refused
+```
+
+and with `--network off`:
+
+```
+   0.003s  log      warn: net_connect endpoint refused: the network is off for this App on this router
+--- level-post's network (this run):
+  endpoint: sent 0 bytes, received 0, 0 connections opened, 0 failed, 1 refused; last error: network off
+```
+
+Inside the SDK's Docker image (macOS, Windows) the checks read the container's own network, so
+your computer's LAN looks like the internet from there. With `--network dev` a private address
+is refused anyway, as on a router; with `on`, an entry that names an address on your LAN
+reaches it, where a router refuses it.

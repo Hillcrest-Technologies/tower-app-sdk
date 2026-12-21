@@ -6,9 +6,8 @@
 //! Python App. A test that
 //! needs one this machine has not SKIPS, saying so on stderr - unless
 //! TOWER_APP_TEST_REQUIRE names it ("c", "rust", "python", or a list), and then it
-//! fails. CI's job sets the ones its image has, so a toolchain gone missing
-//! there is a red job, not a quiet skip (the job's comment in
-//! .gitlab-ci.yml says which it has).
+//! fails. CI sets the ones its image has, so a toolchain gone missing there
+//! is a red job, not a quiet skip.
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -227,9 +226,27 @@ fn check_follows_the_shared_manifest_cases() {
             }
         }
     }
-    // !580 shipped 76 cases (4 good); a reader that found far fewer read the
-    // format wrong, and every assertion above would pass on nothing.
-    assert!(ok_n >= 4 && refused_n >= 72, "{} ok and {} refused cases in {}", ok_n, refused_n, path.display());
+    // !580 shipped 76 cases (4 good), api 3's [[network]] brought it to 172
+    // (8 good); a reader that found far fewer read the format wrong, and
+    // every assertion above would pass on nothing.
+    assert!(ok_n >= 8 && refused_n >= 164, "{} ok and {} refused cases in {}", ok_n, refused_n, path.display());
+}
+
+/// An api-3 manifest: check says where the App may connect too.
+#[test]
+fn check_counts_an_api_3_app_s_network() {
+    let d = scratch("api3-network");
+    fs::create_dir_all(d.join("src")).unwrap();
+    fs::write(d.join("src/main.c"), "int main(void) { return 0; }\n").unwrap();
+    fs::write(
+        d.join("app.toml"),
+        "name = \"reports\"\nversion = \"1.0.0\"\napi = 3\n\
+         [[network]]\nname = \"erp\"\ndirection = \"out\"\nprotocol = \"tls\"\n\
+         host = \"api.partner.example\"\nport = 443\npurpose = \"Send run reports\"\n",
+    )
+    .unwrap();
+    let out = ok(&d, &["check"]);
+    assert!(out.contains("reports 1.0.0, api 3, ") && out.contains("0 equipment, 0 uses, 0 settings, 1 network, 0 publish - the router takes it"), "{}", out);
 }
 
 /// The starters are api 2, and check says what an api-2 manifest holds.
@@ -457,6 +474,100 @@ fn python_round_trip() {
     let first = fs::read(&tgz).unwrap();
     ok(&p, &["pack"]);
     assert_eq!(first, fs::read(&tgz).unwrap(), "pack is not deterministic");
+}
+
+/// The network sample is what `tower-app build` makes of it, and its
+/// module imports the network calls and exports app_on_net.
+#[test]
+fn level_post_builds_to_its_committed_module() {
+    let src = sdk().join("examples/level-post");
+    let d = scratch("level-post").join("level-post");
+    copy_tree(&src, &d);
+    let out = ok(&d, &["check"]);
+    assert!(out.contains("api 3") && out.contains("1 network, 0 publish - the router takes it"), "{}", out);
+    if !have("c") {
+        return;
+    }
+    let out = ok(&d, &["build"]);
+    assert!(out.contains("net_connect") && out.contains("imports the network calls"), "{}", out);
+    assert_eq!(
+        fs::read(d.join("build/app.wasm")).unwrap(),
+        fs::read(src.join("level-post.wasm")).unwrap(),
+        "tower-app build of examples/level-post is not the committed level-post.wasm - run bash agent-c/apps-sdk/build.sh"
+    );
+}
+
+/// A Python App that lists [[network]] is linked with libtowerpy-net.a,
+/// so its module imports the network calls and exports app_on_net; one
+/// that does not imports none of them, and so installs on the routers it
+/// did before (python/tower_py.c THE NETWORK).
+#[test]
+fn only_a_python_app_that_lists_network_imports_the_network_calls() {
+    let d = scratch("py-net");
+    ok(&d, &["new", "netpy", "--lang", "python"]);
+    let p = d.join("netpy");
+    if !have("python") {
+        return;
+    }
+    let out = ok(&p, &["build"]);
+    assert!(!out.contains("net_connect") && !out.contains("network calls"), "{}", out);
+    let toml = fs::read_to_string(p.join("app.toml")).unwrap().replace("api = 2", "api = 3")
+        + "\n[[network]]\nname = \"api\"\ndirection = \"out\"\nprotocol = \"tls\"\nhost = \"api.partner.example\"\nport = 443\npurpose = \"Send readings\"\n";
+    fs::write(p.join("app.toml"), toml).unwrap();
+    fs::write(
+        p.join("app.py"),
+        "import tower\n\nh = None\n\ndef tick():\n    global h\n    if h is None:\n        h = tower.net_connect(\"api\")\n\ndef on_net(handle, event, why):\n    if event == tower.CONNECTED:\n        tower.net_send(handle, b\"hello\")\n    elif event in (tower.CLOSED, tower.REFUSED):\n        tower.log(\"closed %d\" % why)\n",
+    )
+    .unwrap();
+    let out = ok(&p, &["build"]);
+    assert!(out.contains("net_connect") && out.contains("net_close"), "{}", out);
+    assert!(out.contains("imports the network calls") && out.contains("edge-runtime 1.2~beta.5 or newer"), "{}", out);
+    let out = ok(&p, &["check"]);
+    assert!(out.contains("1 network, 0 publish - the router takes it") && out.contains("imports the network calls"), "{}", out);
+}
+
+/// A Python App that lists [[publish]] is linked with libtowerpy-pub.a, so
+/// its module imports publish and check says which runtime it needs; one
+/// that lists none imports nothing of it (python/tower_py.c PUBLISH).
+#[test]
+fn only_a_python_app_that_lists_publish_imports_publish() {
+    let d = scratch("py-pub");
+    ok(&d, &["new", "pubpy", "--lang", "python"]);
+    let p = d.join("pubpy");
+    if !have("python") {
+        return;
+    }
+    let out = ok(&p, &["build"]);
+    assert!(!out.contains("imports publish"), "{}", out);
+    let toml = fs::read_to_string(p.join("app.toml")).unwrap().replace("api = 2", "api = 3")
+        + "\n[[publish]]\nkey = \"level\"\nlabel = \"Level\"\nevery = \"1m\"\n";
+    fs::write(p.join("app.toml"), toml).unwrap();
+    fs::write(p.join("app.py"), "import tower\n\nn = 0\n\ndef tick():\n    global n\n    n += 1\n    tower.publish(\"level\", n)\n").unwrap();
+    let out = ok(&p, &["build"]);
+    assert!(out.contains("publish") && out.contains("imports publish") && out.contains("edge-runtime 1.2~beta.6 or newer"), "{}", out);
+    let out = ok(&p, &["check"]);
+    assert!(out.contains("0 network, 1 publish - the router takes it") && out.contains("imports publish"), "{}", out);
+}
+
+/// A C App that calls publish and lists no [[publish]] is refused by build
+/// and check, as Tower refuses it (wasm_publish.one_app).
+#[test]
+fn a_module_that_publishes_with_no_publish_table_is_refused() {
+    let d = scratch("c-pub-unlisted");
+    ok(&d, &["new", "pubc", "--lang", "c"]);
+    let p = d.join("pubc");
+    if !have("c") {
+        return;
+    }
+    let main = fs::read_to_string(p.join("src/main.c")).unwrap();
+    let main = main.replacen("TOWER_EXPORT(app_tick) void app_tick(void)\n{\n", "TOWER_EXPORT(app_tick) void app_tick(void)\n{\n    tower_publish(\"level\", 1.0);\n", 1);
+    assert!(main.contains("tower_publish"), "the starter's app_tick moved: {}", main);
+    fs::write(p.join("src/main.c"), main).unwrap();
+    let o = run(&p, &["build"]);
+    assert_eq!(o.status.code(), Some(1), "build was not refused:
+{}", says(&o));
+    let out = says(&o);
+    assert!(out.contains("imports publish and app.toml lists no [[publish]]"), "{}", out);
 }
 
 /// The committed Python sample is what `tower-app build` makes of it:

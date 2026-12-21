@@ -1,0 +1,4 @@
+# refused: asks for api 4
+name = "a"
+version = "1"
+api = 4

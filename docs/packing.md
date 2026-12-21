@@ -57,14 +57,51 @@ What `submit` says, and its exit code:
 The first version you send claims your App's name. Every version number is sent once: to
 change a version, send a new one.
 
-!!! info "Since the next SDK release"
-    Dev builds are new in the SDK release after 0.3.0 ([Changelog](changelog.md#next-release)).
+!!! info "Since SDK 0.3.1"
+    Dev builds came with SDK 0.3.1 ([Changelog](changelog.md#031-2026-12-19)).
 
 A version spelled `<digits and dots>-dev.<N>`, such as `1.2.0-dev.3`, is a **dev build**: once
 Tower's checks pass it goes to your customers' test routers with no review, never to the
 catalog ([Dev builds](ci.md#dev-builds) says who can install it). Each number is taken once:
 a resend says "1.2.0-dev.3 was sent before. Use dev.4." `check`, `pack` and `submit` take a
 dev version as they take any other; CI can stamp the number for you.
+
+## Sending without source
+
+```sh
+tower-app submit --no-source --tower https://tower.example.com
+```
+
+`--no-source` is for an App only your own customers run, when you keep its source to yourself.
+[Ways to ship an App](shipping.md) compares it with the other two ways.
+
+- **What it sends.** `submit --no-source` builds your App, then sends `app.toml` and `app.wasm`
+  alone, with their `SHA256SUMS`: no source and no lock file. Tower refuses a bundle sent this
+  way that holds anything else. It needs `curl`: **Send a version** on My Apps does not take
+  such a bundle.
+- **What Tower checks.** That `app.toml` reads as the router reads it, and that `app.wasm` is a
+  module a router loads that imports only the router's host API. Tower reads both from the
+  bytes and never runs them. It builds nothing, runs no tests and no library audit, and makes no
+  AI review. A module that fails these checks is refused at once, and `submit` says why.
+- **Review.** The version waits for review at once. A Hillcrest reviewer allows it for your
+  customers or refuses it; there is no *Changes asked*. Allowed, Tower signs your module as
+  sent and packages it for every router family. My Apps then says *Allowed for own customers*.
+- **Who can install it.** Only the customers Hillcrest lists for your partner account. It is
+  never in the catalog, and a customer's administrator sees *Not reviewed by Hillcrest* before
+  installing it and wherever it shows.
+- **Writes** are held to at most once a minute each unless Hillcrest sets a shorter limit
+  for the App (down to once a second), inside the range the customer's administrator sets.
+  Dev builds have no such limit.
+- **Updates.** Tower never installs a newer version of it by itself: a person presses
+  **Update** on the router.
+- **One kind per App.** Tower refuses a version sent without source for an App that has a
+  version in the catalog, and Hillcrest cannot add to the catalog a version of an App allowed
+  for your own customers. To ship an App the other way, give it a new name.
+
+A dev build can be sent without source too: `1.2.0-dev.3` with `--no-source` gets the same two
+checks and no review, and goes to test routers as any [dev build](ci.md#dev-builds) does. That
+holds only while the App is not in the catalog: once one of its versions is, a dev build without
+source is refused, as any version without source is.
 
 ## How review works
 
@@ -77,10 +114,10 @@ A version you send moves through these states on My Apps:
 | Changes asked | Read the reviewer's note and send a new version with the fix. |
 | Refused | This version will not be in the catalog. The note says why. |
 | In the catalog | Nothing. Customers can choose it. |
-| Allowed for own customers | Nothing. Your own customers may install it. |
+| Allowed for own customers | Nothing. Your own customers may install it ([Sending without source](#sending-without-source)). |
 
-!!! info "Since the next SDK release"
-    *See the checks* is new in Tower after SDK 0.3.0 ([Changelog](changelog.md#next-release)).
+!!! info "Since SDK 0.3.1"
+    *See the checks* came with SDK 0.3.1 ([Changelog](changelog.md#031-2026-12-19)).
 
 **See the checks** beside each version on My Apps opens what Tower found: every check with
 its result and the first line it said, the build's last 40 lines, and *Download whole log*
@@ -95,16 +132,24 @@ How a version gets there:
   package it signs and delivers to routers is the one it built.
 - **Hillcrest reviews every App** before customers can choose it, and checks every new version
   again, with what changed since the last approved version shown first. The review looks at
-  the writes and settings your App asks for, and at the source. A new version that asks for a
-  new or wider write always waits for a reviewer.
+  the writes, settings and network entries your App asks for, and at the source. A new
+  version that asks for a new or wider write, or adds or changes a network entry, always
+  waits for a reviewer.
 
-!!! info "Since the next SDK release"
-    Emails about your versions are new in Tower after SDK 0.3.0
-    ([Changelog](changelog.md#next-release)).
+!!! info "Since SDK 0.3.1"
+    Emails about your versions came with SDK 0.3.1
+    ([Changelog](changelog.md#031-2026-12-19)).
 
 **Emails.** Tower can email every person of your company who has an email address when a
 version is received, when its checks fail, when changes are asked, when it is refused, when it
 is in the catalog, when it is allowed for your own customers, and when a dev build is ready to
-test. Hillcrest turns each of these on; until then My Apps is where you see each state.
+test. Each is on unless Hillcrest turns it off. To stop one for yourself alone, switch it off
+under **Emails** on My Apps, or press **Stop these emails** at the foot of the email; everyone
+else in your company still gets it. My Apps shows each state either way.
+- **Delist an App** to take it out of the catalog: **More**, **Delist...** on its card on My Apps,
+  with a reason for customers if you have one. No router is offered it to install or update
+  from then on, and Tower takes no version of it; routers that run it keep it, their Apps tab
+  says it is delisted, and each customer's administrators get one email. **Relist** brings
+  back the last version Hillcrest approved, with no new review.
 - **Customers' administrators approve your App's writes** for their own routers, as the
   [sandbox](index.md#the-sandbox) describes.

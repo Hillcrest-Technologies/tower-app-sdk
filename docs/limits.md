@@ -20,6 +20,7 @@ says what happens when your App reaches one.
 | An ask's answer | 10 seconds | `app_on_reply` hears `TOWER_E_NO_ANSWER` |
 | Stored values | 16 keys of up to 31 characters (letters, digits, `.`, `_`, `-`); 4 `store_set` per tick; a key's value changed at most once a minute (the same value again is free) | `TOWER_E_FULL`; `TOWER_E_TOO_SOON` for a change within a minute of that key's last; `TOWER_E_BAD_ARG` for a key it refuses |
 | `reads` patterns | 16 | the manifest is refused |
+| Values sent to the platform (`[[publish]]`) | 32 keys; each at most as often as its `every`, or on a change at most once a second | `publish` returns `TOWER_E_TOO_SOON` and the value is dropped and counted |
 | Tag name | 200 characters | `TOWER_E_BAD_ARG` |
 | Module size | 4 MiB | the module is refused at load (`tower-app build` refuses it first) |
 | Manifest | 16384 bytes | the manifest is refused |

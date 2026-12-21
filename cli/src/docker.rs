@@ -63,6 +63,10 @@ fn passed_args(dir: &Path, o: &Opts) -> Result<Vec<String>, Fail> {
     }
     out.push("--writes".into());
     out.push(o.writes.word().into());
+    if let Some(n) = &o.network {
+        out.push("--network".into());
+        out.push(n.clone());
+    }
     Ok(out)
 }
 

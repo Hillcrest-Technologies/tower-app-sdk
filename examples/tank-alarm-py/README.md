@@ -26,4 +26,4 @@ With `tower-app run`, map `level` yourself in `run/grants.conf`:
 `tank-alarm-py.wasm` beside this file is the committed build
 (agent-c/apps-sdk/build.sh); `tower-app build` makes the same bytes from the
 same SDK image. `licenses/` is what every Python App carries: MicroPython's,
-wasi-libc's and musl's licences, and the SDK's.
+wasi-libc's and musl's licenses, and the SDK's.

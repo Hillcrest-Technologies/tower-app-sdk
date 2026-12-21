@@ -35,9 +35,25 @@
  * that it gets MemoryError (logged, like any exception from tick()), and
  * the collection after it gives the next call the heap back. A call that
  * keeps more than the heap alive gets MemoryError every time.
+ *
+ * THE NETWORK (api 3, the network plan's step 3, 2026-12-20). Compiled in
+ * only with -DTOWER_PY_NET, into a second library, libtowerpy-net.a, which
+ * `tower-app build` links for an App whose app.toml lists [[network]].
+ * WHY two: Tower's install gate reads the module's imports
+ * (wasm_engine.uses_network), and a module that imports net_* installs
+ * only on edge-runtime 1.2~beta.5 and newer - so one library carrying the
+ * calls would hold every Python App to that runtime, network or not.
+ * BOUNDARY: an App without [[network]] gets no tower.net_* at all, so a
+ * call fails with AttributeError where a C App would fail to link.
+ *
+ * PUBLISH (api 3, board O, 2026-12-21): tower.publish(key, value), with
+ * -DTOWER_PY_PUB, in libtowerpy-pub.a and libtowerpy-net-pub.a, which
+ * `tower-app build` links for an App whose app.toml lists [[publish]] - the
+ * same reason and the same boundary as the network's.
  */
 #include <string.h>
 #include "py/gc.h"
+#include "py/mperrno.h"
 #include "py/mpstate.h"
 #include "py/nlr.h"
 #include "py/obj.h"
@@ -285,6 +301,141 @@ static mp_obj_t t_now_ms(void)
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(t_now_ms_obj, t_now_ms);
 
+#ifdef TOWER_PY_NET
+/* --- the network (THE NETWORK above) ----------------------------------- */
+
+/* net_connect(name, host="", port=0) -> handle. Its fate comes to app.py's
+ * on_net(handle, event, why). RuntimeError at 8 open, ValueError for a
+ * name or host the router cannot take. */
+static mp_obj_t t_net_connect(size_t n_args, const mp_obj_t *args)
+{
+    size_t nl, hl = 0;
+    const char *name = mp_obj_str_get_data(args[0], &nl);
+    const char *host = n_args > 1 ? mp_obj_str_get_data(args[1], &hl) : "";
+    int port = n_args > 2 ? mp_obj_get_int(args[2]) : 0;
+    int r = tower_net_connect_n(name, (int)nl, host, (int)hl, port);
+
+    if (r == TOWER_E_FULL)
+        mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT(
+            "net_connect: 8 connections are open - close one first"));
+    if (r < 0)
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT(
+            "net_connect: %s is not a name the router takes"), name);
+    return MP_OBJ_NEW_SMALL_INT(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(t_net_connect_obj, 1, 3,
+                                           t_net_connect);
+
+/* net_send(handle, data) -> how many bytes were taken: fewer, or 0, when
+ * the 64 KB buffer is full (on_net's WRITABLE says when to send the rest).
+ * data is bytes or str. OSError once the connection has ended. */
+static mp_obj_t t_net_send(mp_obj_t h, mp_obj_t data)
+{
+    mp_buffer_info_t b;
+    int r;
+
+    mp_get_buffer_raise(data, &b, MP_BUFFER_READ);
+    r = tower_net_send(mp_obj_get_int(h), b.buf, (int)b.len);
+    if (r == TOWER_E_CLOSED)
+        mp_raise_OSError(MP_ENOTCONN);
+    /* a full buffer is 0 taken, as this call's comment says: the runtime
+     * answers TOWER_E_FULL, and a send loop is not the place for an
+     * exception (the review of !895 - it raised "no such connection") */
+    if (r == TOWER_E_FULL)
+        return MP_OBJ_NEW_SMALL_INT(0);
+    if (r < 0)
+        mp_raise_ValueError(MP_ERROR_TEXT("net_send: no such connection"));
+    return MP_OBJ_NEW_SMALL_INT(r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(t_net_send_obj, t_net_send);
+
+/* net_recv(handle, n=4096) -> bytes: what has come, up to n (at most
+ * 8192); b"" for nothing yet - it never waits - and None once the
+ * connection has ended. */
+static mp_obj_t t_net_recv(size_t n_args, const mp_obj_t *args)
+{
+    static char buf[8192];
+    int cap = n_args > 1 ? mp_obj_get_int(args[1]) : 4096;
+    int r;
+
+    if (cap < 1 || cap > (int)sizeof buf)
+        cap = (int)sizeof buf;
+    r = tower_net_recv(mp_obj_get_int(args[0]), buf, cap);
+    if (r == TOWER_E_CLOSED)
+        return mp_const_none;
+    if (r < 0)
+        mp_raise_ValueError(MP_ERROR_TEXT("net_recv: no such connection"));
+    return mp_obj_new_bytes((const byte *)buf, (size_t)r);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(t_net_recv_obj, 1, 2, t_net_recv);
+
+/* net_close(handle) */
+static mp_obj_t t_net_close(mp_obj_t h)
+{
+    tower_net_close(mp_obj_get_int(h));
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(t_net_close_obj, t_net_close);
+
+static void make_net(mp_obj_t m)
+{
+    static const struct {
+        const char *name;
+        int value;
+    } ints[] = {
+        { "CONNECTED", TOWER_NET_CONNECTED }, { "READABLE", TOWER_NET_READABLE },
+        { "WRITABLE", TOWER_NET_WRITABLE }, { "CLOSED", TOWER_NET_CLOSED },
+        { "REFUSED", TOWER_NET_REFUSED },
+        { "R_NOT_LISTED", TOWER_NET_R_NOT_LISTED },
+        { "R_BLOCKED", TOWER_NET_R_BLOCKED }, { "R_LIMIT", TOWER_NET_R_LIMIT },
+        { "R_DATA", TOWER_NET_R_DATA }, { "R_OFF", TOWER_NET_R_OFF },
+        { "R_DNS", TOWER_NET_R_DNS }, { "R_TIMEOUT", TOWER_NET_R_TIMEOUT },
+        { "R_FAILED", TOWER_NET_R_FAILED }, { "R_IDLE", TOWER_NET_R_IDLE },
+        { "R_PEER", TOWER_NET_R_PEER }, { "R_ERROR", TOWER_NET_R_ERROR },
+        { "R_NO_TLS", TOWER_NET_R_NO_TLS }, { "R_TLS", TOWER_NET_R_TLS },
+        { "R_NO_CA", TOWER_NET_R_NO_CA },
+    };
+
+    mp_store_attr(m, qstr_from_str("net_connect"),
+                  MP_OBJ_FROM_PTR(&t_net_connect_obj));
+    mp_store_attr(m, qstr_from_str("net_send"),
+                  MP_OBJ_FROM_PTR(&t_net_send_obj));
+    mp_store_attr(m, qstr_from_str("net_recv"),
+                  MP_OBJ_FROM_PTR(&t_net_recv_obj));
+    mp_store_attr(m, qstr_from_str("net_close"),
+                  MP_OBJ_FROM_PTR(&t_net_close_obj));
+    for (size_t i = 0; i < sizeof ints / sizeof ints[0]; i++)
+        mp_store_attr(m, qstr_from_str(ints[i].name),
+                      MP_OBJ_NEW_SMALL_INT(ints[i].value));
+}
+#endif
+
+#ifdef TOWER_PY_PUB
+/* publish(key, value) -> True when it went (or an "on change" key's value
+ * is the one it last sent), False when it came too soon and was dropped -
+ * pacing is the ordinary case, as write_use's. A key app.toml does not
+ * list, or a value that is not a finite number, raises. */
+static mp_obj_t t_publish(mp_obj_t key, mp_obj_t value)
+{
+    size_t len;
+    const char *s = mp_obj_str_get_data(key, &len);
+    int r = tower_publish_n(s, (int)len, mp_obj_get_float(value));
+
+    if (r == TOWER_E_TOO_SOON)
+        return mp_const_false;
+    if (r == TOWER_E_REFUSED)
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT(
+            "publish: %s is not a [[publish]] key app.toml lists"), s);
+    if (r == TOWER_E_BAD_ARG)
+        mp_raise_msg_varg(&mp_type_ValueError, MP_ERROR_TEXT(
+            "publish: %s needs a finite number"), s);
+    if (r < 0)
+        raise_for(r, key);
+    return mp_const_true;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(t_publish_obj, t_publish);
+#endif
+
 static void make_module(void)
 {
     static const struct {
@@ -311,6 +462,13 @@ static void make_module(void)
     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; i++)
         mp_store_attr(m, qstr_from_str(ints[i].name),
                       MP_OBJ_NEW_SMALL_INT(ints[i].value));
+#ifdef TOWER_PY_NET
+    make_net(m);
+#endif
+#ifdef TOWER_PY_PUB
+    mp_store_attr(m, qstr_from_str("publish"),
+                  MP_OBJ_FROM_PTR(&t_publish_obj));
+#endif
 }
 
 /* --- the two calls a router makes ---------------------------------------- */
@@ -384,3 +542,30 @@ TOWER_EXPORT(app_tick) void app_tick(void)
     in_call = 0;
     between_calls();
 }
+
+#ifdef TOWER_PY_NET
+/* A connection's event, to app.py's on_net(handle, event, why) when it
+ * defines one (a module that imports the network calls must export
+ * app_on_net). An exception is logged as one from tick() is. */
+TOWER_EXPORT(app_on_net) void app_on_net(int h, int event, int why)
+{
+    nlr_buf_t nlr;
+    int top;
+    mp_obj_t f = global("on_net");
+
+    if (f == MP_OBJ_NULL)
+        return;
+    mp_stack_set_top(&top);
+    in_call = 1;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t a[3] = { MP_OBJ_NEW_SMALL_INT(h), MP_OBJ_NEW_SMALL_INT(event),
+                          MP_OBJ_NEW_SMALL_INT(why) };
+        mp_call_function_n_kw(f, 3, 0, a);
+        nlr_pop();
+    } else {
+        log_exception(MP_OBJ_FROM_PTR(nlr.ret_val));
+    }
+    in_call = 0;
+    between_calls();
+}
+#endif

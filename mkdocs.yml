@@ -58,10 +58,12 @@ nav:
       - Equipment and named values: named-io.md
       - Settings: settings.md
       - Settings from your software: settings-api.md
+      - Network: network.md
       - Limits: limits.md
       - Testing with run: testing.md
       - Samples: samples.md
   - Shipping:
+      - Ways to ship an App: shipping.md
       - Packing and submitting: packing.md
       - Publish from CI: ci.md
   - Changelog: changelog.md

@@ -1,7 +1,7 @@
 # Settings from your software
 
-!!! info "Since the next SDK release"
-    This page is new after SDK 0.3.0 ([Changelog](changelog.md#next-release)). The API it
+!!! info "Since SDK 0.3.1"
+    This page came with SDK 0.3.1 ([Changelog](changelog.md#031-2026-12-19)). The API it
     describes is Tower's, so it works with any App at api 2 whatever SDK built it.
 
 Your own software can read an App's [settings](settings.md) on one router and change the

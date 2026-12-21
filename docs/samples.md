@@ -1,6 +1,6 @@
 # Samples
 
-The SDK carries three complete Apps in `examples/`: two in C, and the second of them again
+The SDK carries four complete Apps in `examples/`: three in C, and the second of them again
 in Python. Each is short enough to read in a few minutes, and each shows the habits a field
 App needs.
 
@@ -157,3 +157,51 @@ if not settings_ok or reading is None or reading[0] is None or reading[1] != tow
 value and its quality, so a stale reading is judged as stale. A setting that is there but is
 not a number reads as `None`, and the App refuses to judge the tank, just as the C sample
 does.
+
+## level-post { #level-post }
+
+!!! info "Since SDK 0.3.2"
+    level-post came with SDK 0.3.2 and runs on edge-runtime 1.2~beta.5 or newer.
+
+`examples/level-post/` is a complete project on api 3. Every `every` (60 seconds unless an
+administrator sets another) it reads a tank's level and sends it as JSON in an HTTPS POST to
+the endpoint an administrator types in its settings, and it publishes the status the endpoint
+answered as `app.level-post.status`.
+
+```toml
+[[config]]
+key = "endpoint_host"
+label = "Endpoint host"
+type = "text"
+default = ""
+scope = "router"
+
+[[network]]
+name = "endpoint"
+direction = "out"
+protocol = "tls"
+host = { config = "endpoint_host" }
+port = 443
+purpose = "Send the tank's level"
+```
+
+What to notice:
+
+- **A name, never an address.** `tower_net_connect("endpoint")` opens the entry; the router
+  resolves the host the setting holds and refuses it when it is an address no App reaches.
+- **The router does TLS.** The App writes the HTTP request in plain bytes and reads the status
+  line back; the router checks the server's certificate against its CA bundle and the host.
+- **Nothing waits.** The request is sent right after the connect, and the router holds it until
+  the connection opens. The answer comes in `app_on_net` as `TOWER_NET_READABLE`.
+- **No reading, no post.** While the level is not a good number nothing is sent, and when the
+  post fails the status goes out with quality **bad** and the log says why (the network is
+  off, the data limit, the name did not resolve, TLS).
+
+Try it with your own endpoint in `run/grants.conf` (its README shows the file):
+
+```
+   1.358s  publish  app.level-post.status = 200
+  10.208s  publish  app.level-post.status = 200
+--- level-post's network (this run):
+  endpoint: sent 792 bytes, received 10351, 2 connections opened, 0 failed, 0 refused
+```

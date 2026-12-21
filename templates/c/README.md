@@ -15,7 +15,7 @@ A Tower App in C.
 functions an App can call. `src/main.c` is a starter; replace it.
 
 `include/tower.h` came from the Tower App SDK and are licensed under the Apache License 2.0
-(each says so in its first line); `include/LICENSE` and `include/NOTICE` are that licence and its
+(each says so in its first line); `include/LICENSE` and `include/NOTICE` are that license and its
 notice, and travel with them. The rest of this project is yours.
 
 An App imports nothing but module `tower`, has no start function and starts

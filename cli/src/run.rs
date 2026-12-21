@@ -26,6 +26,26 @@
 //! format), handed to the host with --grants; the App's [config] values
 //! are app.toml's, read by the host as a router reads them.
 //!
+//! THE NETWORK (api 3, the network plan's step 3, 2026-12-20). The host's
+//! own network engine (apps_net.c) runs here as on a router, with the same
+//! checks: only the [[network]] entries app.toml lists, the addresses no
+//! App reaches (this machine, its local networks, a VPN) refused, the
+//! limits, TLS with the "tls" entries' trust. Unlike every other channel
+//! here these connections are real: an App that connects reaches the
+//! internet. The grants say whether the network is on (`network`, Tower's
+//! word on a router); one that does not is given `network = "on"` for an
+//! App that lists [[network]] - a run is how its author tries its entries -
+//! and --network on|dev|off overrides either. What every entry sent,
+//! received, opened and was refused is printed once the host has stopped
+//! (it keeps the counts in <store-dir>/<name>.net, net_save).
+//!
+//! PUBLISH (api 3, board O, 2026-12-21). A [[publish]] key's values are
+//! tag.app.<name>.<key> on the bus, printed with the rest, and the summary
+//! names the platform key a router sends each as (app_<name>.<key>, the
+//! name's characters other than letters, digits and _ as _). A value the
+//! host dropped for coming too soon never reaches the bus, so it is not
+//! printed: what is printed is what a router would send.
+//!
 //! BOUNDARY. The host, the engine and the bus are the router's; the field
 //! is not. Tags arrive when the file says, not when a Modbus poll would,
 //! and a write's answer is this stand-in's, not a drive's - a write the
@@ -33,7 +53,12 @@
 //! equipment's profile. The tick clock is the host's: rows are paced to
 //! tick_ms from the App's start, not locked to its ticks, so a row held for
 //! one tick can be read twice or missed; --hold 2 or more makes each row
-//! one the App surely reads.
+//! one the App surely reads. The network's checks read the routing table
+//! of where the host runs: inside the SDK's Docker image that is the
+//! container's, so this machine's own LAN is outside it and an "on"
+//! entry naming it reaches it as the internet - a router refuses it. A
+//! dev build refuses every private address by its range (apps_net.h
+//! appnet_private), so --network dev does not reach it either.
 use crate::{could_not, manifest, project, refused, Fail};
 use std::collections::BTreeMap;
 use std::fs;
@@ -53,6 +78,8 @@ pub struct Opts {
     pub build: bool,
     pub docker: bool,
     pub writes: Writes,
+    /// --network: on, dev or off, over what the grants say.
+    pub network: Option<String>,
 }
 
 /// What the Modbus module's stand-in does with a write (--writes): take it
@@ -480,9 +507,221 @@ pub fn run(dir: &Path, o: &Opts) -> Result<(), Fail> {
     fs::create_dir_all(&adir).map_err(|e| could_not(format!("cannot make {}: {}", adir.display(), e)))?;
     fs::copy(dir.join("app.toml"), adir.join("app.toml")).map_err(|e| could_not(e.to_string()))?;
     fs::write(adir.join("app.wasm"), &wasm).map_err(|e| could_not(e.to_string()))?;
-    let r = drive(&base, &rt_bin, &apps_bin, &m, &rows, grants.as_deref(), o);
+    let netted = netted_grants(&base, &m, grants.as_deref(), o.network.as_deref())?;
+    let shown = grants.clone();
+    let net = Net { given: shown.as_deref(), grants: netted.as_deref() };
+    let r = drive(&base, &rt_bin, &apps_bin, &m, &rows, &net, o);
     let _ = fs::remove_dir_all(&base);
     r
+}
+
+/// The run's grants: the file given (run/grants.conf or --grants), and
+/// the one the host is handed when the run set `network` in it.
+struct Net<'a> {
+    given: Option<&'a Path>,
+    grants: Option<&'a Path>,
+}
+
+/// The network a run gives the App: --network, else the grants' own
+/// `network`, else "on" for an App that lists [[network]] and nothing for
+/// one that does not (the host's "off"). Returns the grants file the host
+/// is handed when it differs from the one given, and says which word won.
+fn netted_grants(base: &Path, m: &manifest::Summary, grants: Option<&Path>, flag: Option<&str>) -> Result<Option<PathBuf>, Fail> {
+    let text = match grants {
+        Some(g) => fs::read_to_string(g).map_err(|e| could_not(format!("cannot read {}: {}", g.display(), e)))?,
+        None => String::new(),
+    };
+    let said = grants_network(&text, &m.name);
+    let word = match (flag, &said) {
+        (Some(f), _) => f.to_string(),
+        (None, Some(w)) => {
+            println!("tower-app run: network {} (the grants' network)", w);
+            return Ok(None);
+        }
+        (None, None) if m.nnet > 0 => "on".to_string(),
+        (None, None) => return Ok(None),
+    };
+    println!(
+        "tower-app run: network {}{}",
+        word,
+        match (flag, word.as_str()) {
+            (Some(_), _) => " (--network)".to_string(),
+            (None, _) => format!(" - {} lists {} [[network]] and the grants do not say; --network off runs it as a router before Tower turns it on", m.name, m.nnet),
+        }
+    );
+    let out = base.join("netted-grants.conf");
+    fs::write(&out, with_network(&text, &m.name, &m.version, &word)).map_err(|e| could_not(e.to_string()))?;
+    Ok(Some(out))
+}
+
+/// The value of `network` in the [[app]] section named `name`, if it has one.
+/// A grants line without its `#` comment, trimmed: a `#` outside a quoted
+/// value ends the line, one inside a string stays, a backslash escaping the
+/// next character there - the runtime's line reader (apps_grants.c) does the
+/// same, so `[[app]] # the tank` is the App's section here as it is on the
+/// router (the review of !895, round 4 - a trailing comment hid the section
+/// and the run added a second one the runtime refused).
+fn bare(line: &str) -> &str {
+    let (mut instr, mut esc) = (false, false);
+    for (i, c) in line.char_indices() {
+        if instr {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                instr = false;
+            }
+        } else if c == '"' {
+            instr = true;
+        } else if c == '#' {
+            return line[..i].trim();
+        }
+    }
+    line.trim()
+}
+
+pub fn grants_network(text: &str, name: &str) -> Option<String> {
+    // Section by section: TOML does not order keys, so the App's section
+    // is found by its name wherever the name sits, and its network read
+    // from the whole section (the review of !895 - a section with network
+    // before name was read as saying nothing, and the run turned it on).
+    let mut found = None;
+    let mut sec: Option<(bool, Option<String>)> = None;
+    let close = |sec: &mut Option<(bool, Option<String>)>, found: &mut Option<String>| {
+        if let Some((true, Some(w))) = sec.take() {
+            *found = Some(w);
+        }
+    };
+    for line in text.lines() {
+        let t = bare(line);
+        if t.starts_with('[') {
+            close(&mut sec, &mut found);
+            sec = if t == "[[app]]" { Some((false, None)) } else { None };
+            continue;
+        }
+        if let (Some(s), Some((k, v))) = (sec.as_mut(), t.split_once('=')) {
+            let (k, v) = (k.trim(), v.trim().trim_matches('"'));
+            if k == "name" {
+                s.0 = v == name;
+            } else if k == "network" {
+                s.1 = Some(v.to_string());
+            }
+        }
+    }
+    close(&mut sec, &mut found);
+    found
+}
+
+/// The grants with `network = "<word>"` in the App's [[app]] section: the
+/// key replaced where the section has it, added after its name where it
+/// has not, and a section of its own (name, version, network) where there
+/// is none.
+pub fn with_network(text: &str, name: &str, version: &str, word: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::with_capacity(lines.len() + 4);
+    let mut i = 0;
+    let mut placed = false;
+    while i < lines.len() {
+        let t = bare(lines[i]);
+        if t == "[[app]]" {
+            // the section runs to the next header
+            let mut j = i + 1;
+            while j < lines.len() && !bare(lines[j]).starts_with('[') {
+                j += 1;
+            }
+            let sec = &lines[i..j];
+            let mine = sec.iter().any(|l| bare(l).split_once('=').is_some_and(|(k, v)| k.trim() == "name" && v.trim().trim_matches('"') == name));
+            if mine && !placed {
+                out.push(lines[i].to_string());
+                for l in &sec[1..] {
+                    let key = bare(l).split_once('=').map(|(k, _)| k.trim());
+                    if key == Some("network") {
+                        continue;
+                    }
+                    out.push(l.to_string());
+                    if key == Some("name") {
+                        out.push(format!("network = \"{}\"", word));
+                    }
+                }
+                placed = true;
+            } else {
+                out.extend(sec.iter().map(|l| l.to_string()));
+            }
+            i = j;
+            continue;
+        }
+        out.push(lines[i].to_string());
+        i += 1;
+    }
+    if !placed {
+        out.push(String::new());
+        out.push("# tower-app run: this App's network (--network, or on for an App that lists [[network]])".to_string());
+        out.push("[[app]]".to_string());
+        out.push(format!("name = \"{}\"", name));
+        out.push(format!("version = \"{}\"", version));
+        out.push(format!("network = \"{}\"", word));
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
+/// app_on_net's reasons (tower.h TOWER_NET_R_*), for the counts' last error.
+const NET_REASONS: [&str; 15] = [
+    "none",
+    "not listed",
+    "blocked",
+    "the connection limit",
+    "the data limit",
+    "network off",
+    "the name did not resolve",
+    "timed out",
+    "every address refused it",
+    "idle",
+    "the far end closed",
+    "an error once open",
+    "no TLS on this runtime",
+    "TLS",
+    "no CA bundle",
+];
+
+/// What the host kept of the App's network this month: one line per
+/// entry, from <store-dir>/<name>.net (mod_apps.c net_load's grammar:
+/// "m <month>", then "e <entry> tx rx opened failed rf0..rf4 last_ok
+/// last_err why", the entry by its name and "*" for none). The refusals
+/// are counted in five kinds (apps_net.h APPNET_RF_*: not listed,
+/// blocked, the connection limits, the data limit, off).
+pub fn net_lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        if f.len() != 14 || f[0] != "e" {
+            continue;
+        }
+        let n = |i: usize| f[i].parse::<u64>().unwrap_or(0);
+        let name = if f[1] == "*" {
+            "no entry (a name app.toml does not list, or a dev build's own destination)".to_string()
+        } else {
+            f[1].to_string()
+        };
+        let refused: u64 = (6..11).map(n).sum();
+        let mut s = format!(
+            "{}: sent {} bytes, received {}, {} connections opened, {} failed, {} refused",
+            name,
+            n(2),
+            n(3),
+            n(4),
+            n(5),
+            refused
+        );
+        let why = n(13) as usize;
+        if n(12) > 0 {
+            s.push_str(&format!("; last error: {}", NET_REASONS.get(why).copied().unwrap_or("another reason")));
+        }
+        out.push(s);
+    }
+    out
 }
 
 fn drive(
@@ -491,9 +730,10 @@ fn drive(
     apps_bin: &Path,
     m: &manifest::Summary,
     rows: &[Row],
-    grants: Option<&Path>,
+    net: &Net,
     o: &Opts,
 ) -> Result<(), Fail> {
+    let grants = net.given;
     let tick = m.tick_ms.max(1) as u64;
     let hold = o.hold.max(1);
     let port = free_port()?;
@@ -583,7 +823,7 @@ fn drive(
     // nothing - not one with no runtime.conf, which the host reads as a
     // conf it cannot read.
     let none = base.join("no-grants.conf");
-    let grants_path = match grants {
+    let grants_path = match net.grants.or(grants) {
         Some(g) => g.to_path_buf(),
         None => {
             fs::write(&none, "# tower-app run: no grants were given (run/grants.conf or --grants)\n")
@@ -823,6 +1063,19 @@ fn drive(
         }
     }
     summary(m, &history, sent, refused_n, rows.len(), next);
+    // The host saves the counts as it stops (SIGTERM, Proc's drop).
+    drop(apps);
+    let counts = fs::read_to_string(base.join("app-store").join(format!("{}.net", m.name))).unwrap_or_default();
+    let lines = net_lines(&counts);
+    if !lines.is_empty() || m.nnet > 0 {
+        println!("--- {}'s network (this run):", m.name);
+        if lines.is_empty() {
+            println!("  no counts were recorded");
+        }
+        for l in lines {
+            println!("  {}", l);
+        }
+    }
     if let Some(r) = refusal {
         return Err(refused(format!("the App host refused the App: {}", r)));
     }
@@ -903,12 +1156,35 @@ fn summary(m: &manifest::Summary, h: &BTreeMap<String, Vec<String>>, sent: usize
     for (k, v) in h {
         println!("  {:<w$}  {}", k, v.join(", "), w = w);
     }
+    if !m.pub_keys.is_empty() {
+        println!("--- {} sends to the platform (app.toml's [[publish]]):", m.name);
+        let own = format!("app.{}.", m.name);
+        for key in &m.pub_keys {
+            let tag = format!("{}{}", own, key);
+            let went = h.get(&tag).map(|v| !v.is_empty()).unwrap_or(false);
+            println!("  {}  as {}  {}", tag, platform_key(&m.name, key), if went { "- its values are above" } else { "- nothing sent" });
+        }
+    }
     println!("--- writes: {} sent, {} refused; rows played: {} of {}", sent, refused_n, played, rows);
+}
+
+/// The key a router sends a [[publish]] value as on the platform:
+/// app_<name>.<key>, the name's characters other than letters, digits and
+/// _ as _ (board O; Tower composes the same key).
+pub fn platform_key(name: &str, key: &str) -> String {
+    let n: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    format!("app_{}.{}", n, key)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_platform_key_is_app_and_the_name_kept_to_word_characters() {
+        assert_eq!(platform_key("tank-alarm", "tank_level_pct"), "app_tank_alarm.tank_level_pct");
+        assert_eq!(platform_key("a@b+c", "k"), "app_a_b_c.k");
+    }
 
     fn one(s: &str) -> Field {
         let mut f = split_csv(s).unwrap();
@@ -1026,5 +1302,61 @@ mod tests {
             Ok(_) => panic!("a falling t_ms was taken"),
         }
         assert!(tags("same-time", "t_ms,a.x\n0,1\n700,2\n700,3\n").is_ok());
+    }
+
+    /// The network a run gives: the grants' word is found in the App's own
+    /// section only, replaced or added after its name, and a section is
+    /// made where the grants have none - the host's parser wants a name
+    /// and a version in it (apps_grants.c app_close).
+    #[test]
+    fn the_runs_network_goes_into_the_apps_own_section() {
+        let g = "[[app]]\nname = \"other\"\nversion = \"1.0.0\"\nnetwork = \"off\"\n\n[[app]]\nname = \"poster\"\nversion = \"0.1.0\"\nroles = []\n";
+        assert_eq!(grants_network(g, "other").as_deref(), Some("off"));
+        assert_eq!(grants_network(g, "poster"), None);
+        let w = with_network(g, "poster", "0.1.0", "dev");
+        assert_eq!(grants_network(&w, "poster").as_deref(), Some("dev"));
+        assert_eq!(grants_network(&w, "other").as_deref(), Some("off"));
+        assert!(w.contains("name = \"poster\"\nnetwork = \"dev\"\nversion"), "{}", w);
+        let again = with_network(&w, "poster", "0.1.0", "on");
+        assert_eq!(again.matches("network = ").count(), 2, "{}", again);
+        assert_eq!(grants_network(&again, "poster").as_deref(), Some("on"));
+        // network before name: still the App's own word, and replaced
+        // (the review of !895)
+        let first = "[[app]]\nnetwork = \"off\"\nname = \"pinger\"\nversion = \"1.0.0\"\n";
+        assert_eq!(grants_network(first, "pinger").as_deref(), Some("off"));
+        assert_eq!(grants_network(first, "other"), None);
+        let swapped = with_network(first, "pinger", "1.0.0", "on");
+        assert_eq!(swapped.matches("network = ").count(), 1, "{}", swapped);
+        assert_eq!(grants_network(&swapped, "pinger").as_deref(), Some("on"));
+        // a comment on the header or the name line: still the App's own
+        // section, as the runtime reads it (the review of !895, round 4);
+        // a '#' inside a quoted value is the value's
+        for g in [
+            "[[app]] # the tank sample\nname = \"level-post\"\nversion = \"0.1.0\"\nnetwork = \"off\"\n",
+            "[[app]]\nname = \"level-post\" # mine\nversion = \"0.1.0\"\nnetwork = \"off\" # for now\n",
+        ] {
+            assert_eq!(grants_network(g, "level-post").as_deref(), Some("off"), "{}", g);
+            let w = with_network(g, "level-post", "0.1.0", "on");
+            assert_eq!(w.matches("[[app]]").count(), 1, "{}", w);
+            assert_eq!(w.matches("network = ").count(), 1, "{}", w);
+            assert_eq!(grants_network(&w, "level-post").as_deref(), Some("on"), "{}", w);
+        }
+        let hash = "[[app]]\nname = \"a#b\"\nversion = \"1.0.0\"\nnetwork = \"dev\"\n";
+        assert_eq!(grants_network(hash, "a#b").as_deref(), Some("dev"));
+        assert_eq!(grants_network(hash, "a"), None);
+        let fresh = with_network("", "poster", "0.1.0", "on");
+        assert!(fresh.contains("[[app]]\nname = \"poster\"\nversion = \"0.1.0\"\nnetwork = \"on\"\n"), "{}", fresh);
+    }
+
+    /// net_save's lines are kept by entry name ("*" for none), each reads
+    /// as one sentence an author can act on, and a line in the positional
+    /// shape a runtime before the review of !893 wrote is skipped.
+    #[test]
+    fn the_network_counts_read_by_entry() {
+        let saved = "m 202612\ne api 1200 3400 2 1 0 0 0 0 0 1766000000 1766000100 10\ne * 0 0 0 0 3 0 0 0 0 0 1766000200 1\ns 0 9 9 9 9 0 0 0 0 0 0 0 0\n";
+        let lines = net_lines(saved);
+        assert_eq!(lines.len(), 2, "{:?}", lines);
+        assert_eq!(lines[0], "api: sent 1200 bytes, received 3400, 2 connections opened, 1 failed, 0 refused; last error: the far end closed");
+        assert!(lines[1].starts_with("no entry (") && lines[1].contains("3 refused; last error: not listed"), "{}", lines[1]);
     }
 }

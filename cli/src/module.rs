@@ -22,7 +22,11 @@
 //!   - the first memory's initial pages at most app.toml's memory_pages
 //!     (precheck);
 //!   - app_init and app_tick exported as () -> (), app_on_tag, when
-//!     exported, as (i32, i32, f64, i32) -> () (load_app, export_of);
+//!     exported, as (i32, i32, f64, i32) -> (), and app_on_config, when
+//!     exported, as () -> () (load_app, export_of; edge-runtime 1.2~beta.1
+//!     calls it, an older one never looks it up), and app_on_net, when
+//!     exported, as (i32, i32, i32) -> () (api 3; a host before
+//!     1.2~beta.4 never looks it up);
 //!   - the module not empty and at most APP_WASM_MAX, 4 MiB (read_wasm).
 //!
 //! BOUNDARY. A module this passes can still be refused by the host for what
@@ -47,6 +51,13 @@ const HOST_API: &[(&str, &[u8], &[u8])] = &[
     ("write_req", &[I32, I32, F64], &[I32]),
     ("store_get", &[I32, I32, I32], &[I32]),
     ("store_set", &[I32, I32, F64], &[I32]),
+    // THE NETWORK (apps.h; api 3): edge-runtime 1.2~beta.5 on.
+    ("net_connect", &[I32, I32, I32, I32, I32], &[I32]),
+    ("net_send", &[I32, I32, I32], &[I32]),
+    ("net_recv", &[I32, I32, I32], &[I32]),
+    ("net_close", &[I32], &[I32]),
+    // PUBLISH (apps.h; api 3): edge-runtime 1.2~beta.6 on.
+    ("publish", &[I32, I32, F64], &[I32]),
 ];
 
 /// The imports only edge-runtime ASKS_RUNTIME and newer links: a module
@@ -55,8 +66,58 @@ const HOST_API: &[(&str, &[u8], &[u8])] = &[
 pub const ASKS: &[&str] = &["read_now", "write_req", "store_get", "store_set"];
 pub const ASKS_RUNTIME: &str = "1.1~beta.8";
 
+/// The imports only edge-runtime NET_RUNTIME and newer links (the network
+/// plan's step 2): Tower installs a module that has one only there
+/// (apps/catalog/wasm_engine.py uses_network, the same list, and
+/// requirements.APP_NETWORK_RUNTIME, the same version - 1.2~beta.4 served
+/// the calls, 1.2~beta.5 is the first that takes a "tls" entry).
+pub const NET: &[&str] = &["net_connect", "net_send", "net_recv", "net_close"];
+pub const NET_RUNTIME: &str = "1.2~beta.5";
+
+/// The import only edge-runtime PUB_RUNTIME and newer links (board O,
+/// 2026-12-21): Tower installs a module that has it only there
+/// (apps/catalog/wasm_engine.py uses_publish, the same list, and
+/// requirements.APP_PUBLISH_RUNTIME, the same version).
+pub const PUB: &[&str] = &["publish"];
+pub const PUB_RUNTIME: &str = "1.2~beta.6";
+
+/// Whether a module imports publish.
+pub fn uses_pub(wasm: &[u8]) -> bool {
+    imports_any(wasm, PUB)
+}
+
+/// Why check and build refuse a module that imports publish when app.toml
+/// lists no [[publish]]: Tower refuses it too (apps/catalog/wasm_publish.py
+/// one_app), since its install gate reads the tables, not the import.
+pub const PUB_UNLISTED: &str = "app.wasm imports publish and app.toml lists no [[publish]]: every call would be refused - list the values it sends, or drop the call";
+
+/// What check and build say of a module that imports publish.
+pub fn pub_note() -> String {
+    format!(
+        "note: this module imports publish: it runs on edge-runtime {} or newer, and Tower installs it only on routers that have it",
+        PUB_RUNTIME
+    )
+}
+
 /// Whether a module imports any of ASKS.
 pub fn uses_asks(wasm: &[u8]) -> bool {
+    imports_any(wasm, ASKS)
+}
+
+/// Whether a module imports any of NET.
+pub fn uses_net(wasm: &[u8]) -> bool {
+    imports_any(wasm, NET)
+}
+
+/// What check and build say of a module that imports NET.
+pub fn net_note() -> String {
+    format!(
+        "note: this module imports the network calls (net_connect, net_send, net_recv, net_close): it runs on edge-runtime {} or newer, and Tower installs it only on routers that have it",
+        NET_RUNTIME
+    )
+}
+
+fn imports_any(wasm: &[u8], names: &[&str]) -> bool {
     let imports = || -> Result<bool, String> {
         let mut r = Reader { b: wasm, p: 8 };
         while r.p < wasm.len() {
@@ -74,7 +135,7 @@ pub fn uses_asks(wasm: &[u8]) -> bool {
                     return Ok(false); // a non-function import: refused anyway
                 }
                 s.leb()?;
-                if module == "tower" && ASKS.contains(&name.as_str()) {
+                if module == "tower" && names.contains(&name.as_str()) {
                     return Ok(true);
                 }
             }
@@ -434,8 +495,10 @@ fn walk(wasm: &[u8], memory_pages: u64) -> Result<(Shape, Vec<String>), String> 
         ("app_tick", &[][..]),
         ("app_on_tag", &[I32, I32, F64, I32][..]),
         ("app_on_reply", &[I32, I32, F64][..]),
+        ("app_on_config", &[][..]),
+        ("app_on_net", &[I32, I32, I32][..]),
     ] {
-        let optional = name == "app_on_tag" || name == "app_on_reply";
+        let optional = name != "app_init" && name != "app_tick";
         match type_of(name) {
             None if !optional => refusals.push(format!("app.wasm does not export {}", name)),
             None => {}
@@ -620,6 +683,75 @@ mod tests {
         assert!(e.iter().any(|r| r.contains("exports no app_on_reply")), "{:?}", e);
         assert!(uses_asks(&asks));
         assert!(!uses_asks(&app(&[("tower", "tag_get")], 2, &[])));
+    }
+
+    #[test]
+    fn app_on_config_is_optional_and_held_to_its_signature() {
+        // tests/apps/src/configured.c exports app_on_config() -> ()
+        let wasm = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/apps/wasm/configured.wasm"));
+        if let Ok(wasm) = wasm {
+            check(&wasm, 2).expect("configured passes");
+        }
+        // app_on_config exported as (i32, i32, i32) -> ()
+        let types = vec![2, 0x60, 0, 0, 0x60, 3, I32, I32, I32, 0];
+        let funcs = vec![3, 0, 0, 1];
+        let mem = vec![1, 0, 2];
+        let mut exp = vec![3];
+        exp.extend(name("app_init"));
+        exp.extend([0, 0]);
+        exp.extend(name("app_tick"));
+        exp.extend([0, 1]);
+        exp.extend(name("app_on_config"));
+        exp.extend([0, 2]);
+        let code = vec![3, 2, 0, 0x0b, 2, 0, 0x0b, 2, 0, 0x0b];
+        let wrong = module(&[(1, types), (3, funcs), (5, mem), (7, exp), (10, code)]);
+        let e = check(&wrong, 2).unwrap_err();
+        assert!(e.iter().any(|r| r.contains("exports app_on_config with a signature")), "{:?}", e);
+    }
+
+    /// publish is this host's API as (i32, i32, f64) -> (i32), marked by
+    /// uses_pub alone (board O).
+    #[test]
+    fn publish_links_with_its_signature_and_is_marked() {
+        let m = app(&[("tower", "publish")], 2, &[]);
+        let e = check(&m, 2).unwrap_err();
+        assert!(e.iter().any(|r| r.contains("tower.publish") && r.contains("(i32, i32, f64) -> (i32)")), "{:?}", e);
+        assert!(uses_pub(&m));
+        assert!(!uses_net(&m) && !uses_asks(&m));
+        assert!(pub_note().contains(PUB_RUNTIME));
+    }
+
+    /// The network calls are this host's API with the signatures
+    /// mod_apps.c's natives[] links, marked by uses_net; app_on_net is
+    /// optional (an App may poll net_recv) and held to (i32, i32, i32).
+    #[test]
+    fn the_network_calls_link_and_app_on_net_is_held_to_its_signature() {
+        let all = app(&[("tower", "net_connect"), ("tower", "net_send"), ("tower", "net_recv"), ("tower", "net_close")], 2, &[]);
+        let e = check(&all, 2).unwrap_err();
+        // app()'s one import type is () -> (): each refusal is the signature,
+        // never "not this host's API".
+        assert!(e.iter().all(|r| r.contains("and the host links it as")), "{:?}", e);
+        assert!(e.iter().any(|r| r.contains("tower.net_connect") && r.contains("(i32, i32, i32, i32, i32) -> (i32)")), "{:?}", e);
+        assert!(uses_net(&all));
+        assert!(!uses_net(&app(&[("tower", "tag_get")], 2, &[])));
+        assert!(!uses_asks(&all));
+        assert!(net_note().contains(NET_RUNTIME));
+        assert!(!uses_pub(&all));
+        // app_on_net exported as () -> ()
+        let types = vec![1, 0x60, 0, 0];
+        let funcs = vec![3, 0, 0, 0];
+        let mem = vec![1, 0, 2];
+        let mut exp = vec![3];
+        exp.extend(name("app_init"));
+        exp.extend([0, 0]);
+        exp.extend(name("app_tick"));
+        exp.extend([0, 1]);
+        exp.extend(name("app_on_net"));
+        exp.extend([0, 2]);
+        let code = vec![3, 2, 0, 0x0b, 2, 0, 0x0b, 2, 0, 0x0b];
+        let wrong = module(&[(1, types), (3, funcs), (5, mem), (7, exp), (10, code)]);
+        let e = check(&wrong, 2).unwrap_err();
+        assert!(e.iter().any(|r| r.contains("exports app_on_net with a signature") && r.contains("(i32, i32, i32)")), "{:?}", e);
     }
 
     #[test]

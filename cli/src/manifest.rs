@@ -8,6 +8,8 @@ use std::path::Path;
 
 const NAME_MAX: usize = 59; // apps.h APP_NAME_MAX
 const VERSION_MAX: usize = 32; // apps.h APP_VERSION_MAX
+const MAX_PUB: usize = 32; // apps.h APP_MAX_PUB
+const PUB_KEY_MAX: usize = 32; // apps.h APP_PUB_KEY_MAX
 
 /// manifest_shim.c's tower_app_summary_t, field for field.
 #[repr(C)]
@@ -22,6 +24,9 @@ struct RawSummary {
     nwrites: c_int,
     nequipment: c_int,
     nuses: c_int,
+    nnet: c_int,
+    npub: c_int,
+    pub_keys: [[c_char; PUB_KEY_MAX + 1]; MAX_PUB],
 }
 
 extern "C" {
@@ -44,6 +49,11 @@ pub struct Summary {
     /// api 2's [[equipment]] and [[uses]]; [[config]] is `nconfig`.
     pub nequipment: i32,
     pub nuses: i32,
+    /// api 3's [[network]] tables: where the App may connect.
+    pub nnet: i32,
+    /// api 3: [[publish]] tables (board O), and their keys in order.
+    pub npub: i32,
+    pub pub_keys: Vec<String>,
 }
 
 fn text(b: &[c_char]) -> String {
@@ -71,6 +81,9 @@ pub fn load(path: &Path) -> Result<Summary, String> {
         nwrites: raw.nwrites,
         nequipment: raw.nequipment,
         nuses: raw.nuses,
+        nnet: raw.nnet,
+        npub: raw.npub,
+        pub_keys: raw.pub_keys.iter().take(raw.npub.clamp(0, MAX_PUB as i32) as usize).map(|k| text(k)).collect(),
     })
 }
 

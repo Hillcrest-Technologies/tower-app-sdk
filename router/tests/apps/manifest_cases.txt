@@ -1,4 +1,5 @@
-# app.toml cases every manifest parser in this repo reads (S1, api 2).
+# app.toml cases every manifest parser in this repo reads (S1, api 2; api 3
+# and its [[network]] tables since the network plan, 2026-12-20).
 #
 # agent-c/tests/apps_manifest_test.c runs them through the router's parser
 # (src/runtime/apps_manifest.c) and apps/catalog/test_app_manifest.py through
@@ -165,10 +166,10 @@ register = "VSD.F"
 [config]
 gain = 3
 
-=== refused: asks for api 3
+=== refused: asks for api 4, and this host reads api 1 to 3
 name = "a"
 version = "1"
-api = 3
+api = 4
 
 === refused: description must be a quoted string of at most 200
 @api2
@@ -864,3 +865,1488 @@ label = "ééééééééééééééééééééééééééééééééé"
 [[equipment]]
 key = "drive"
 label = "éééééééééééééééééééééééééééééééé"
+
+
+=== ok
+name = "line-reports"
+version = "1.0.0"
+api = 3
+description = "Sends run reports to the partner's ERP."
+
+[[equipment]]
+key = "drive"
+label = "The pump's drive"
+
+[[uses]]
+name = "motor_freq"
+label = "Motor frequency"
+equipment = "drive"
+access = "read"
+
+[[config]]
+key = "historian_host"
+label = "Site historian"
+type = "text"
+scope = "router"
+default = ""
+
+[[network]]
+name = "erp"                      # what the App calls it
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+[[network]]
+name = "historian"
+direction = "out"
+protocol = "tcp"
+host = { config = "historian_host" }
+port = 502
+purpose = "Mirror readings to the site historian"
+
+[[network]]
+name = "syslog_1"
+direction = "out"
+protocol = "udp"
+host = "203.0.113.7"
+port = "8000-8099"
+purpose = "Send its log lines"
+
+[[network]]
+name = "lab"
+direction = "out"
+protocol = "tcp"
+host = "203.0.113.0/24"
+port = 8080
+purpose = "Reach the test bench"
+
+[[network]]
+name = "v6"
+direction = "out"
+protocol = "tcp"
+host = "2001:DB8:1::/56"
+port = 1
+purpose = "IPv6 network"
+
+[[network]]
+name = "abcdefghijklmnopqrstuvwxyz012345"
+direction = "out"
+protocol = "tls"
+host = "2001:db8::1"
+port = 65535
+purpose = "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+
+=== ok
+name = "a"
+version = "1"
+api = 3
+
+=== ok
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "10.1.2.3"
+port = 443
+purpose = "Send run reports"
+[[network]]
+name = "b"
+direction = "out"
+protocol = "tls"
+host = "::ffff:0:1:2"
+port = 443
+purpose = "Send run reports"
+[[network]]
+name = "c"
+direction = "out"
+protocol = "tls"
+host = "a-b.c-d.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] needs api 3, and it says api 2
+name = "a"
+version = "1"
+api = 2
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] needs api 3, and it says api 1
+name = "a"
+version = "1"
+api = 1
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: says api 3, which has no reads
+name = "a"
+version = "1"
+api = 3
+reads = ["a.>"]
+
+=== refused: says api 3, which has no [[writes]]
+name = "a"
+version = "1"
+api = 3
+[[writes]]
+role = "d"
+register = "R"
+
+=== refused: [[network]] 1 has no name
+name = "a"
+version = "1"
+api = 3
+[[network]]
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] name "a-b" is not a name: a quoted word of 1 to 32
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "a-b"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] name "abcdefghijklmnopqrstuvwxyz0123456" is not a name
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "abcdefghijklmnopqrstuvwxyz0123456"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: lists [[network]] erp twice
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "b.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp has no direction: "out"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp direction "in" is not "out": an App opens outgoing connections only
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "in"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp has no protocol
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp protocol "https" is not "tcp", "udp" or "tls"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "https"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp has no host
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host must be a quoted name or address of at most 253 bytes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = api.partner.example
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host must be a quoted name or address of at most 253 bytes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host *.partner.example has a wildcard: name each host
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "*.partner.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 10.0.0.0/16 is wider than /24 (IPv6 /56)
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "10.0.0.0/16"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 2001:db8::/48 is wider than /24 (IPv6 /56)
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "2001:db8::/48"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 10.0.0.5/24 has bits set past its prefix
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "10.0.0.5/24"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 127.0.0.1 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "127.0.0.1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 0.0.0.0 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "0.0.0.0"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 169.254.10.1 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "169.254.10.1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 224.0.0.251 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "224.0.0.251"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 255.255.255.255 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "255.255.255.255"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host ::1 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "::1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host :: is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "::"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host fe80::1 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "fe80::1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host ff02::1 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "ff02::1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 127.0.0.0/24 is a loopback, link-local, multicast or unspecified address, which an App never reaches
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "127.0.0.0/24"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host ::ffff:7f00:1 is an IPv4-mapped address: write the IPv4 address
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "::ffff:7f00:1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host localhost is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "localhost"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1.2.3 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1.2.3"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 01.2.3.4 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "01.2.3.4"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 256.1.1.1 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "256.1.1.1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1.2.3.4.5 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1.2.3.4.5"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1:2:3:4:5:6:7:8:9 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1:2:3:4:5:6:7:8:9"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1::2::3 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1::2::3"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1:2:3:4:5:6:7 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1:2:3:4:5:6:7"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host :1::2 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = ":1::2"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1::2: is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1::2:"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 12345::1 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "12345::1"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host fe80::1%eth0 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "fe80::1%eth0"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host [::1] is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "[::1]"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host ::ffff:1.2.3.4 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "::ffff:1.2.3.4"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host -bad.example is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "-bad.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host bad-.example is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "bad-.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host partner.example. is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "partner.example."
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host a..example is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "a..example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host under_score.example is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "under_score.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 10.0.0.0/ is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "10.0.0.0/"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 10.0.0.0/033 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "10.0.0.0/033"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 10.0.0.0/33 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "10.0.0.0/33"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 2001:db8::/129 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "2001:db8::/129"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host 1.2.3.4  is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "1.2.3.4 "
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host café.example is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "café.example"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host example.123 is not a host name, an IP address or a network such as 203.0.113.0/24
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "example.123"
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] historian host names setting nope, which no [[config]] of type text declares
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "historian"
+direction = "out"
+protocol = "tls"
+host = { config = "nope" }
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] historian host names setting n, which no [[config]] of type text declares
+name = "a"
+version = "1"
+api = 3
+[[config]]
+key = "n"
+label = "N"
+type = "number"
+scope = "fleet"
+default = 1
+[[network]]
+name = "historian"
+direction = "out"
+protocol = "tls"
+host = { config = "n" }
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host { cfg = "x" } is not { config = "<key>" } naming one setting
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = { cfg = "x" }
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host { config = "x" } y is not { config = "<key>" } naming one setting
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = { config = "x" } y
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp host { config = "a b" } is not { config = "<key>" } naming one setting
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = { config = "a b" }
+port = 443
+purpose = "Send run reports"
+
+=== refused: [[network]] erp has no port
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port 0 is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 0
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port 65536 is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 65536
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port -1 is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = -1
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port 443.0 is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443.0
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port "443" is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "443"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port "8000-7000" is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "8000-7000"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port "8000-8000" is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "8000-8000"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port "0-10" is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "0-10"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port "a-b" is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "a-b"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port 8000-8010 is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 8000-8010
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port "8000-" is not a port 1 to 65535 or a range such as "8000-8010"
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "8000-"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp port range "8000-8100" is more than 100 ports
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = "8000-8100"
+purpose = "Send run reports"
+
+=== refused: [[network]] erp has no purpose: say what the App sends there
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+
+=== refused: [[network]] erp purpose must be a quoted string of 1 to 120 bytes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = ""
+
+=== refused: [[network]] erp purpose must be a quoted string of 1 to 120 bytes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+
+=== refused: [[network]] erp purpose must be a quoted string of 1 to 120 bytes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = Send run reports
+
+=== refused: [[network]] has an unknown key url
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+url = "https://x"
+
+=== refused: [[network]] gives port twice
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+port = 80
+
+# A tls entry's ca (edge-runtime 1.2~beta.5): a public key's pin, or a
+# text setting holding one; tls only, canonical base64 only.
+
+=== ok
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="
+
+=== ok
+name = "a"
+version = "1"
+api = 3
+[[config]]
+key = "erp_ca"
+label = "The ERP's CA"
+type = "text"
+scope = "router"
+default = ""
+
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = { config = "erp_ca" }
+
+=== ok
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="   # the partner CA's key
+
+=== refused: [[network]] erp has a ca, which only a protocol "tls" entry takes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tcp"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="
+
+=== refused: [[network]] erp has a ca, which only a protocol "tls" entry takes
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "udp"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0"
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0A"
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc1="
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha1//aaPHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1Cuthv-OW0meLT+mkRbcsWyTi8byVinCtmMc0="
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0=
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = ""
+
+=== refused: is not "sha256//" and the base64 of a public key's SHA-256
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "-----BEGIN CERTIFICATE-----"
+
+=== refused: [[network]] erp ca { cfg = "erp_ca" } is not { config = "<key>" } naming one setting
+name = "a"
+version = "1"
+api = 3
+[[config]]
+key = "erp_ca"
+label = "The ERP's CA"
+type = "text"
+scope = "router"
+default = ""
+
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = { cfg = "erp_ca" }
+
+=== refused: [[network]] erp ca names setting nope, which no [[config]] of type text declares
+name = "a"
+version = "1"
+api = 3
+[[config]]
+key = "erp_ca"
+label = "The ERP's CA"
+type = "text"
+scope = "router"
+default = ""
+
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = { config = "nope" }
+
+=== refused: [[network]] erp ca names setting erp_ca, which no [[config]] of type text declares
+name = "a"
+version = "1"
+api = 3
+[[config]]
+key = "erp_ca"
+label = "n"
+type = "number"
+scope = "router"
+default = 1
+
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = { config = "erp_ca" }
+
+=== refused: [[network]] gives ca twice
+name = "a"
+version = "1"
+api = 3
+[[network]]
+name = "erp"
+direction = "out"
+protocol = "tls"
+host = "api.partner.example"
+port = 443
+purpose = "Send run reports"
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="
+ca = "sha256//PHxX+d1CuthvKOW0meLT+mkRbcsWyTi8byVinCtmMc0="
+
+=== ok
+name = "tank-alarm"
+version = "1.0.0"
+api = 3
+
+[[publish]]
+key = "tank_level_pct"          # sent as app_tank_alarm.tank_level_pct
+label = "Tank level"
+unit = "%"
+every = "1m"
+
+[[publish]]
+key = "high_level"
+label = "High level alarm"
+
+[[publish]]
+key = "abcdefghijklmnopqrstuvwxyz012345"
+label = "Thirty-two"
+every = "1s"
+
+[[publish]]
+key = "Daily_2"
+label = "A day"
+every = "24h"
+
+=== refused: [[publish]] needs api 3
+name = "a"
+version = "1"
+api = 2
+[[publish]]
+key = "k"
+label = "K"
+
+=== refused: [[publish]] 1 has no key
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+label = "K"
+
+=== refused: [[publish]] key "tank-level" is not a key
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "tank-level"
+label = "K"
+
+=== refused: [[publish]] key "tank.level" is not a key
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "tank.level"
+label = "K"
+
+=== refused: [[publish]] key "" is not a key
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = ""
+label = "K"
+
+=== refused: [[publish]] key "abcdefghijklmnopqrstuvwxyz0123456" is not a key
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "abcdefghijklmnopqrstuvwxyz0123456"
+label = "K"
+
+=== refused: [[publish]] key k is not a key
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = k
+label = "K"
+
+=== refused: lists [[publish]] k twice
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+[[publish]]
+key = "k"
+label = "K2"
+
+=== refused: [[publish]] k has no label
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+unit = "%"
+
+=== refused: [[publish]] k label must be a quoted string of 1 to 64 bytes
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = ""
+
+=== refused: [[publish]] k unit must be a quoted string of 1 to 15 bytes
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+unit = "metres per second sq"
+
+=== refused: [[publish]] k every "500ms" is not a duration
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+every = "500ms"
+
+=== refused: [[publish]] k every "25h" is not a duration
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+every = "25h"
+
+=== refused: [[publish]] k every 60 is not a duration
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+every = 60
+
+=== refused: [[publish]] k every "1 m" is not a duration
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+every = "1 m"
+
+=== refused: [[publish]] has an unknown key name
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+name = "k"
+label = "K"
+
+=== refused: [[publish]] gives every twice
+name = "a"
+version = "1"
+api = 3
+[[publish]]
+key = "k"
+label = "K"
+every = "1m"
+every = "2m"

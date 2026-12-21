@@ -6,6 +6,7 @@
 //!   tower-app pack  [DIR]
 //!   tower-app run [DIR] [--tags FILE] [--grants FILE] [--hold N] [--ticks N]
 //!                 [--no-build] [--docker] [--writes take|ignore|refuse]
+//!                 [--network on|dev|off]
 //!   tower-app submit [DIR] [--tower URL] [--no-source]
 //!   tower-app preview                    (a later SDK release)
 //!
@@ -53,10 +54,15 @@ tower-app - make, build, check and pack a Tower App
                          SHA256SUMS - what you submit to Tower
   tower-app run [DIR] [--tags FILE] [--grants FILE] [--hold N] [--ticks N]
                  [--no-build] [--docker] [--writes take|ignore|refuse]
+                 [--network on|dev|off]
                          the App under the router's own App host, here: field
                          tags from FILE (default run/tags.csv), grants from
                          FILE (default run/grants.conf); prints what it
-                         publishes, logs and writes. Inside the SDK's Docker
+                         publishes, logs and writes, and what its
+                         connections sent and received. The network is on
+                         for an App that lists [[network]] unless the grants
+                         or --network say otherwise; dev is a dev build's
+                         (public internet hosts, no data limit). Inside the SDK's Docker
                          image where the host cannot run (macOS, Windows)
   tower-app submit [DIR] [--tower URL] [--no-source]
                          pack, then send the bundle to Tower for review, with
@@ -139,7 +145,16 @@ fn cmd_submit(args: &[String]) -> Result<(), Fail> {
 }
 
 fn cmd_run(args: &[String]) -> Result<(), Fail> {
-    let mut o = run::Opts { tags: None, grants: None, hold: 1, ticks: None, build: true, docker: false, writes: run::Writes::Take };
+    let mut o = run::Opts {
+        tags: None,
+        grants: None,
+        hold: 1,
+        ticks: None,
+        build: true,
+        docker: false,
+        writes: run::Writes::Take,
+        network: None,
+    };
     let mut dir = None;
     let mut it = args.iter();
     let num = |v: Option<&String>, flag: &str| -> Result<u64, Fail> {
@@ -161,6 +176,12 @@ fn cmd_run(args: &[String]) -> Result<(), Fail> {
                     Some("ignore") => run::Writes::Ignore,
                     Some("refuse") => run::Writes::Refuse,
                     _ => return Err(could_not("--writes takes take, ignore or refuse")),
+                }
+            }
+            "--network" => {
+                o.network = match it.next().map(String::as_str) {
+                    Some(w @ ("on" | "dev" | "off")) => Some(w.to_string()),
+                    _ => return Err(could_not("--network takes on, dev or off")),
                 }
             }
             s if s.starts_with('-') => return Err(could_not(format!("run has no option {}", s))),

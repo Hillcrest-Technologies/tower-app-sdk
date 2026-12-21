@@ -22,7 +22,7 @@ jobs:
     uses: Hillcrest-Technologies/tower-app-sdk/.github/workflows/app.yml@main
     permissions: {contents: read, packages: read}
     with:
-      sdk-version: "0.3.0"
+      sdk-version: "0.3.3"
       tower-url: ${{ vars.TOWER_URL }}
     secrets:
       TOWER_PARTNER_KEY: ${{ secrets.TOWER_PARTNER_KEY }}
@@ -39,7 +39,7 @@ the SDK repository instead.
 | A tag `v<version>` | All of the above, then `tower-app submit`. |
 | A push to the default branch, with `dev-builds: true` | All of the above, then `tower-app submit` of a [dev build](#dev-builds), `<version>-dev.<run number>`. |
 
-Every step runs in the SDK image, `tower-app-sdk:<sdk-version>`: the same image Tower builds
+Every step runs in the SDK image, `ghcr.io/hillcrest-technologies/tower-app-sdk:<sdk-version>`: the same image Tower builds
 your source in when you submit it, so CI and Tower build with the same tools.
 
 The tag must be `v` followed by the version in `app.toml`. A tag `v1.2.0` on an App whose
@@ -52,7 +52,7 @@ Pass these under `with:`.
 
 | Input | Default | Meaning |
 |---|---|---|
-| `sdk-version` | required | The SDK version your App is built with, for example `0.3.0`. |
+| `sdk-version` | required | The SDK version your App is built with, for example `0.3.3`. |
 | `directory` | `.` | Where `app.toml` is, when the App is not at the repository's root. |
 | `test` | none | Your own tests, as a shell command run in the App's directory, for example `cargo test`. |
 | `run` | `true` | Run the App with `tower-app run`. Set it to `false` to skip the run. |
@@ -82,9 +82,9 @@ make a new one.
 
 ## Dev builds
 
-!!! info "Since the next SDK release"
-    The `dev-builds` input is new in the SDK release after 0.3.0
-    ([Changelog](changelog.md#next-release)). It is the workflow's own, read from
+!!! info "Since SDK 0.3.1"
+    The `dev-builds` input came with SDK 0.3.1
+    ([Changelog](changelog.md#031-2026-12-19)). It is the workflow's own, read from
     `app.yml@main`, so it works with any `sdk-version`, 0.3.0 included.
 
 A dev build lets you try a change on your customers' test routers without waiting for a
@@ -92,7 +92,7 @@ review. Turn it on with one line under `with:`:
 
 ```yaml
     with:
-      sdk-version: "0.3.0"
+      sdk-version: "0.3.3"
       tower-url: ${{ vars.TOWER_URL }}
       dev-builds: true
 ```
@@ -127,6 +127,10 @@ update when its customer holds the App. One that does not keeps the dev build un
 given the App.
 
 ## Releasing a version
+
+The workflow sends your source: it ships to the catalog, or as dev builds. To send a version
+without source, run [`tower-app submit --no-source`](packing.md#sending-without-source)
+yourself.
 
 1. Set `version` in `app.toml`, for example `1.2.0`, and merge the change.
 2. Tag the commit and push the tag:

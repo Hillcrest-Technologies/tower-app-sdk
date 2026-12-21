@@ -67,7 +67,7 @@ Submitting is open: `tower-app submit` sends a version with a key your partner a
 on the **My Apps** page in Tower, where each version shows how far it has got (see
 [Packing and submitting](packing.md#submit)).
 
-## Licence
+## License
 
 The SDK is licensed under the Apache License 2.0, Copyright 2026 Hillcrest. The SDK files
 `tower-app new` copies into your project (`tower.h` and the `tower-app` crate) say so in their
@@ -80,4 +80,5 @@ first line. The App you write is yours.
 - [app.toml reference](manifest.md): every key the manifest takes today.
 - [Testing with run](testing.md): feed your App recorded or made-up values.
 - [Python Apps](python.md): the `tower` module, exceptions and memory.
-- [Samples](samples.md): three complete Apps, explained.
+- [Network](network.md): connect to your own systems, from the entries `app.toml` lists.
+- [Samples](samples.md): four complete Apps, explained.

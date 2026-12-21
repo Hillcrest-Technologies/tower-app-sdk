@@ -2,7 +2,7 @@
 /* tower.h - writing a Tower App in C, host API version 1.
  *
  * An App is a WebAssembly module that runs under edge-runtime on every
- * Tower device family, the Gen-1 included, on WAMR's classic interpreter. It
+ * Tower device family, on WAMR's classic interpreter. It
  * reads and publishes TAGS - the runtime's named values - and never opens a
  * port, a file or a socket: these functions are everything it can do, and
  * the host checks every call against the App's app.toml.
@@ -31,6 +31,14 @@
  *       tag_subscribe returned; the tag's name is in the buffer given to
  *       tag_subscribe (name_len is its full length, which is more than the
  *       buffer when it was cut); q is its quality.
+ *   void app_on_config(void)                  optional (edge-runtime
+ *       1.2~beta.1 or newer; an older one never calls it, and the App
+ *       loads there too): Tower changed this App's settings on this
+ *       router, and config_get now hands over the new values. Called once
+ *       per change, between the App's other calls and never inside one.
+ *       An App that does not export it is restarted onto its new settings
+ *       instead, and every App is restarted when what changed is not only
+ *       its settings - its uses, their ranges, its equipment.
  *
  * NAMES. At app.toml api 2 an App names what it reads and writes by its
  * [[uses]] names - "level", "speed_set" - never by a tag: the router maps
@@ -79,6 +87,7 @@
 #define TOWER_E_TOO_SOON    (-7)   /* a write inside its min_interval_ms */
 #define TOWER_E_FAILED      (-8)   /* app_on_reply: the module said no */
 #define TOWER_E_NO_ANSWER   (-9)   /* app_on_reply: no answer in 10 s */
+#define TOWER_E_CLOSED      (-10)  /* api 3: the connection has ended */
 
 /* Log levels. */
 #define TOWER_DEBUG  0
@@ -106,7 +115,9 @@ TOWER_IMPORT(tag_subscribe)
 int tag_subscribe(const char *pattern, int len, char *namebuf, int cap);
 
 /* Publish a value with a quality. A NaN or an infinity goes out as null
- * with quality bad. 0, or a TOWER_E_*. */
+ * with quality bad. 0, or a TOWER_E_*: TOWER_E_REFUSED for a name the App
+ * may not publish, and for app.<its name>.<key> of a [[publish]] key, which
+ * only tower_publish sends. */
 TOWER_IMPORT(tag_publish)
 int tag_publish(const char *name, int len, double v, int quality);
 
@@ -121,7 +132,8 @@ long long now_ms(void);
  * when cut, and then not NUL-terminated), or TOWER_E_NONE. At api 2 it is
  * the value Tower set for this router or fleet, else the [[config]]
  * default: a number as written, true or false, the text, or a duration in
- * whole milliseconds. */
+ * whole milliseconds. A change Tower delivers reaches a running App: in
+ * app_on_config when it exports that, by a restart when not. */
 TOWER_IMPORT(config_get)
 int config_get(const char *key, int len, char *buf, int cap);
 
@@ -240,6 +252,118 @@ static inline int tower_store_get(const char *key, double *out)
 static inline int tower_store_set(const char *key, double value)
 {
     return tower_store_set_n(key, tower_strlen(key), value);
+}
+
+/* --- the network (api 3; edge-runtime 1.2~beta.5 or newer) ------------
+ *
+ * An App connects out to the places its app.toml's [[network]] tables
+ * list, by the table's NAME - never by an address - and only while Tower
+ * has turned the network on for it on that router. The router resolves
+ * the name, checks every address (never the router itself, its local
+ * networks, a VPN or Tower), opens the socket, does TLS for a "tls" entry
+ * and counts every byte against the month's data limit. Nothing here
+ * waits: a connect returns a handle at once and its fate comes in
+ * app_on_net, which an App that connects must export:
+ *
+ *   void app_on_net(int handle, int event, int why)
+ *
+ * event one of TOWER_NET_* below, why a TOWER_NET_R_* for closed and
+ * refused (0 otherwise). It is called between the App's other calls and
+ * never inside one. An App that imports any of the four below runs only
+ * on a router whose edge-runtime has them, and Tower installs it only
+ * there. Limits: 8 connections open, 4 new a minute, 10 s to connect, 10
+ * minutes idle, 64 KB queued per connection, 8 KB a UDP datagram. */
+
+/* What happened to a connection: app_on_net's second argument. */
+#define TOWER_NET_CONNECTED  1   /* open (tls: the certificate trusted) */
+#define TOWER_NET_READABLE   2   /* bytes are waiting for tower_net_recv */
+#define TOWER_NET_WRITABLE   3   /* the send buffer has room again */
+#define TOWER_NET_CLOSED     4   /* it ended; why says how */
+#define TOWER_NET_REFUSED    5   /* it never opened; why says why */
+
+/* Why a connection was refused or closed: app_on_net's third argument. */
+#define TOWER_NET_R_NONE        0
+#define TOWER_NET_R_NOT_LISTED  1   /* no such entry, or outside it */
+#define TOWER_NET_R_BLOCKED     2   /* every address is one no App reaches, or an open one's route moved */
+#define TOWER_NET_R_LIMIT       3   /* 4 new connections a minute */
+#define TOWER_NET_R_DATA        4   /* the month's data limit */
+#define TOWER_NET_R_OFF         5   /* the network is off for this App here */
+#define TOWER_NET_R_DNS         6   /* the name did not resolve */
+#define TOWER_NET_R_TIMEOUT     7   /* no connection within 10 s */
+#define TOWER_NET_R_FAILED      8   /* every address refused it */
+#define TOWER_NET_R_IDLE        9   /* nothing moved for 10 minutes */
+#define TOWER_NET_R_PEER        10  /* the far end closed */
+#define TOWER_NET_R_ERROR       11  /* the connection failed once open */
+#define TOWER_NET_R_NO_TLS      12  /* a tls entry on a runtime without TLS */
+#define TOWER_NET_R_TLS         13  /* the handshake or the certificate */
+#define TOWER_NET_R_NO_CA       14  /* no CA bundle on the router, no ca pin */
+
+/* Start a connection to the [[network]] table `name`: a handle > 0 at
+ * once, or TOWER_E_BAD_ARG (no name, a bad buffer) or TOWER_E_FULL (8
+ * open). host "" (hlen 0) is the table's host; a table that names a
+ * network or a port range wants the one to use. port 0 is a single-port
+ * table's port. Every other refusal - not listed, blocked, off, a limit -
+ * comes as TOWER_NET_REFUSED in app_on_net. */
+TOWER_IMPORT(net_connect)
+int tower_net_connect_n(const char *name, int nlen, const char *host,
+                        int hlen, int port);
+
+/* Queue len bytes (for udp: one datagram): how many were taken - for tcp
+ * and tls fewer than len when the 64 KB buffer had room for only part -
+ * TOWER_E_FULL when it has no room (for udp: not for the whole datagram;
+ * TOWER_NET_WRITABLE says when to try again), TOWER_E_CLOSED once it
+ * ended, or TOWER_E_BAD_ARG.
+ * Bytes queued before TOWER_NET_CONNECTED go out once it connects. */
+TOWER_IMPORT(net_send)
+int tower_net_send(int handle, const void *buf, int len);
+
+/* What has come, up to cap bytes (udp: one datagram): its length, 0 for
+ * nothing yet - never waits - TOWER_E_CLOSED once it ended, or
+ * TOWER_E_BAD_ARG. */
+TOWER_IMPORT(net_recv)
+int tower_net_recv(int handle, void *buf, int cap);
+
+/* End the connection and free the handle: 0, or TOWER_E_BAD_ARG. */
+TOWER_IMPORT(net_close)
+int tower_net_close(int handle);
+
+/* tower_net_connect_n to the table's own host and port. */
+static inline int tower_net_connect(const char *name)
+{
+    return tower_net_connect_n(name, tower_strlen(name), (const char *)0, 0,
+                               0);
+}
+
+/* --- publish to the platform (api 3; edge-runtime 1.2~beta.6 or newer) ---
+ *
+ * An App sends a value to the customer's dashboards by its app.toml's
+ * [[publish]] key - no [[network]] table, no TLS and no retries of its
+ * own: the router sends it as the platform key app_<App name>.<key>.
+ *
+ *   [[publish]]
+ *   key = "tank_level_pct"
+ *   label = "Tank level"
+ *   unit = "%"
+ *   every = "1m"        at most this often; none: on change
+ *
+ * An App that calls it runs only on a router whose edge-runtime has it,
+ * and Tower installs it only there; one that calls it and lists no
+ * [[publish]] is refused by tower-app check and by Tower. */
+
+/* Send value to the platform as the [[publish]] key `key`: 0 when it
+ * went, or when a key with no every is given the value it last sent;
+ * TOWER_E_TOO_SOON when it came inside the key's every - or, a key with
+ * none, within a second of its last change - and was dropped (counted,
+ * never kept: publish again); TOWER_E_REFUSED for a key app.toml does not
+ * list; TOWER_E_BAD_ARG for a value that is not a finite number. Calling
+ * it every tick is fine: the router sends no more than the table allows. */
+TOWER_IMPORT(publish)
+int tower_publish_n(const char *key, int len, double value);
+
+/* tower_publish_n with a NUL-terminated key. */
+static inline int tower_publish(const char *key, double value)
+{
+    return tower_publish_n(key, tower_strlen(key), value);
 }
 
 #define TAG_GET(name, out)       tag_get((name), tower_strlen(name), (out))

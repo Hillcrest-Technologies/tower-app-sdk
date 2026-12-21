@@ -38,7 +38,7 @@ on:
   workflow_call:
     inputs:
       sdk-version:
-        description: The SDK version the App is built with (the image's tag), for example 0.3.0.
+        description: The SDK version the App is built with (the image's tag), for example 0.3.2.
         type: string
         required: true
       directory:
@@ -93,7 +93,7 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: tower-app version
         run: tower-app --version
       - name: Build
@@ -121,7 +121,7 @@ jobs:
       - name: Pack
         run: tower-app pack
       - name: Keep the bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: app-bundle
           path: ${{ inputs.directory }}/dist/*.tar.gz
@@ -143,7 +143,7 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: The tag names app.toml's version
         env:
           TAG: ${{ github.ref_name }}
@@ -200,7 +200,7 @@ jobs:
         shell: bash
         working-directory: ${{ inputs.directory }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Stamp <version>-dev.<run number> onto a copy
         env:
           RUN_NUMBER: ${{ github.run_number }}

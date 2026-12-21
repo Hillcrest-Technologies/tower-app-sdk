@@ -17,7 +17,7 @@ A Tower App in Python (MicroPython 1.26.1).
 and MicroPython's built-in modules, and nothing from other files.
 
 Every app.wasm this project builds carries MicroPython, wasi-libc and the
-Tower App SDK's Python glue. `licenses/` holds their licences - MicroPython's
+Tower App SDK's Python glue. `licenses/` holds their licenses - MicroPython's
 and wasi-libc's (MIT, with musl's notice) and the SDK's (the Apache License
 2.0, and its NOTICE) - and travels with the App. The rest of this project
 is yours.
