@@ -70,8 +70,8 @@ Your own software can read and change router settings through Tower's API too:
 
 ## A latch Tower turns off
 
-!!! info "Since the next SDK release"
-    New with edge-runtime 1.2~beta.1 on the router ([Changelog](changelog.md#031-2026-12-19)).
+!!! info "Since SDK 0.3.1"
+    New with edge-runtime 1.2.0 on the router ([Changelog](changelog.md#031-2026-12-19)).
     On an older runtime nothing below happens, and nothing refuses the App.
 
 An App cannot change its own settings. An App that stops itself for safety and must not start
@@ -117,10 +117,11 @@ default: the [tank-alarm sample](samples.md#tank-alarm) shows how.
 
 ## When a change reaches your App
 
-!!! info "Since the next SDK release"
-    Needs edge-runtime 1.2~beta.1. Before it, a delivered change reached a running App only
+!!! info "Since SDK 0.3.1"
+    Needs edge-runtime 1.2.0. Before it, a delivered change reached a running App only
     when the router rebooted or its runtime or the App was reinstalled. An older runtime never
-    calls `app_on_config`, and an App that exports it still runs there.
+    calls `app_on_config`, and an App that exports it still runs there. A Python App has no
+    `on_config`: it is restarted onto its new settings.
 
 When the router applies a settings delivery that changes your App's settings, your App gets
 the new values within a second or two, in one of two ways:
@@ -148,6 +149,8 @@ TOWER_EXPORT(app_on_config) void app_on_config(void)
 In Rust, export `#[no_mangle] pub extern "C" fn app_on_config()`. Keep what must outlive a
 restart in your [store](#a-latch-tower-turns-off).
 
-!!! warning "In the field today"
-    Tower does not deliver settings to routers yet. Until it does, an App on a router runs on
+!!! info "Where settings reach the router"
+    Tower sends your App's settings, with each router's mapping, in the router's config
+    package, by itself, to every router whose collector Tower configures, with Edge Light 12.6
+    or newer polling in bus mode - nearly every router. On any other router your App runs on
     its defaults. [`tower-app run`](testing.md#grants-and-mappings) lets you try Tower's values.

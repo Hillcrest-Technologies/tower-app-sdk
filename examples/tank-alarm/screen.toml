@@ -1,0 +1,4 @@
+# tank-alarm's screen in Tower: the level at the top. Tower reads this file
+# and no router does.
+[show]
+uses = ["level"]

@@ -6,7 +6,7 @@
 //! Python one has app.py (and licenses/). `build` writes build/app.wasm;
 //! `pack` writes dist/. Which language is decided by Cargo.toml being
 //! there, then app.py.
-use crate::{could_not, manifest, module, refused, Fail};
+use crate::{could_not, manifest, module, preview, refused, screen, Fail};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
@@ -33,6 +33,8 @@ impl Lang {
 /// The SDK this binary carries, byte for byte.
 pub const TOWER_H: &str = include_str!("../../tower.h");
 const APP_TOML: &str = include_str!("../../templates/app.toml");
+/// The same for every language: Tower reads it, not the App.
+const SCREEN_TOML: &str = include_str!("../../templates/screen.toml");
 const C_MAIN: &str = include_str!("../../templates/c/src/main.c");
 const C_README: &str = include_str!("../../templates/c/README.md");
 const C_GITIGNORE: &str = include_str!("../../templates/c/gitignore");
@@ -151,6 +153,61 @@ fn manifest_of(dir: &Path) -> Result<manifest::Summary, Fail> {
     manifest::load(&dir.join("app.toml")).map_err(refused)
 }
 
+/// screen.toml's bytes and what it declares (screen.rs), or None for an App
+/// that has none - which is not a fault: the file is optional.
+fn screen_of(dir: &Path, m: &manifest::Summary) -> Result<Option<(Vec<u8>, screen::Counts)>, Fail> {
+    let p = dir.join("screen.toml");
+    let b = match fs::read(&p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io("read", &p, e)),
+    };
+    let text = std::str::from_utf8(&b).map_err(|_| refused("screen.toml is not UTF-8"))?;
+    let toml = dir.join("app.toml");
+    let app = fs::read_to_string(&toml).map_err(|e| io("read", &toml, e))?;
+    let counts = screen::check(text, &app, m.api).map_err(refused)?;
+    Ok(Some((b, counts)))
+}
+
+/// `tower-app preview`: both files held to `check`'s rules, then the App's
+/// screens as text (preview.rs).
+pub fn preview(dir: &Path) -> Result<(), Fail> {
+    if !dir.join("app.toml").exists() {
+        return Err(could_not(format!("{} has no app.toml", dir.display())));
+    }
+    let m = manifest_of(dir)?;
+    if m.api < 2 {
+        return Err(refused("preview needs app.toml to say api 2 or 3"));
+    }
+    let toml = dir.join("app.toml");
+    let app = fs::read_to_string(&toml).map_err(|e| io("read", &toml, e))?;
+    let screen = screen_of(dir, &m)?.map(|(b, _)| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    print!("{}", preview::draw(&m.name, &m.version, &app, &screen).map_err(refused)?);
+    Ok(())
+}
+
+/// `check`'s line: what the file declares.
+fn screen_line(c: &screen::Counts) -> String {
+    let some = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {}", one)),
+        n => Some(format!("{} {}", n, many)),
+    };
+    let parts: Vec<String> = [
+        c.start.then(|| "a start switch".to_string()),
+        some(c.shown, "value at the top", "values at the top"),
+        some(c.says, "state sentence", "state sentences"),
+        some(c.profiles, "profile", "profiles"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if parts.is_empty() {
+        return "screen.toml: nothing declared - Tower takes it".into();
+    }
+    format!("screen.toml: {} - Tower takes it", parts.join(", "))
+}
+
 // --- new ---------------------------------------------------------------
 
 fn cargo_name_ok(s: &str) -> bool {
@@ -177,7 +234,7 @@ pub fn new(name: &str, lang: Lang, dir: &Path) -> Result<(), Fail> {
     }
     let fill = |t: &str| t.replace("{{name}}", name);
     let mut files: Vec<(&str, String)> =
-        vec![("app.toml", fill(if lang == Lang::Python { PY_APP_TOML } else { APP_TOML }))];
+        vec![("app.toml", fill(if lang == Lang::Python { PY_APP_TOML } else { APP_TOML })), ("screen.toml", fill(SCREEN_TOML))];
     match lang {
         Lang::C => {
             files.push(("src/main.c", fill(C_MAIN)));
@@ -564,6 +621,9 @@ pub fn check(dir: &Path) -> Result<(), Fail> {
             "note: api 1 is deprecated - routers still run it, and new Apps use api 2: [[equipment]], [[uses]] and [[config]] in place of reads, [[writes]] and [config]"
         );
     }
+    if let Some((_, c)) = screen_of(dir, &m)? {
+        println!("{}", screen_line(&c));
+    }
     let own = dir.join("include").join("tower.h");
     if let Ok(h) = fs::read_to_string(&own) {
         if h != TOWER_H {
@@ -701,6 +761,8 @@ pub fn pack(dir: &Path) -> Result<(), Fail> {
 pub fn pack_to(dir: &Path) -> Result<PathBuf, Fail> {
     let lang = lang_of(dir)?;
     let m = manifest_of(dir)?;
+    // Before the build: a file Tower would refuse is said in a second.
+    screen_of(dir, &m)?;
     let (_, wasm) = build(dir)?;
     if lang == Lang::Rust && !dir.join("Cargo.lock").is_file() {
         return Err(refused("no Cargo.lock: the bundle carries it so Tower's build of the source resolves the dependencies yours did"));
@@ -718,15 +780,39 @@ pub fn pack_to(dir: &Path) -> Result<PathBuf, Fail> {
 }
 
 /// The bundle `tower-app submit --no-source` sends (K6d): build, then
-/// app.toml and app.wasm alone with their SHA256SUMS - no source, no lock
-/// file. Tower reads what this holds and refuses a bundle sent without
-/// source that holds anything else (apps/partners/bundle.py).
+/// app.toml, app.wasm and screen.toml when there is one, with their
+/// SHA256SUMS - no source, no lock file -
+/// and the files directly under licenses/. A Python App's module holds
+/// MicroPython, wasi-libc and musl, whose notices go wherever the module
+/// goes, as `pack` sends them (the follow-up to the SDK docs read-through,
+/// 2026-12-21). Tower reads what this holds and refuses a bundle sent
+/// without source that holds anything else (apps/partners/bundle.py
+/// no_source_ok). BOUNDARY: a folder below licenses/ is not packed, since
+/// Tower refuses it as source by another name.
 pub fn pack_without_source(dir: &Path) -> Result<PathBuf, Fail> {
     let m = manifest_of(dir)?;
+    let screen = screen_of(dir, &m)?;
     let (_, wasm) = build(dir)?;
     let p = dir.join("app.toml");
     let toml = fs::read(&p).map_err(|e| io("read", &p, e))?;
-    write_bundle(dir, &m, vec![("app.toml".into(), toml, 0o644), ("app.wasm".into(), wasm, 0o644)])
+    let mut entries = vec![("app.toml".into(), toml, 0o644), ("app.wasm".into(), wasm, 0o644)];
+    if let Some((b, _)) = screen {
+        entries.push(("screen.toml".into(), b, 0o644));
+    }
+    let lic = dir.join("licenses");
+    if lic.is_dir() {
+        for e in fs::read_dir(&lic).map_err(|e| io("read", &lic, e))? {
+            let e = e.map_err(|e| io("read", &lic, e))?;
+            let ft = e.file_type().map_err(|err| io("read", &e.path(), err))?;
+            let name = match e.file_name().to_str() {
+                Some(n) if ft.is_file() => n.to_string(),
+                _ => continue,
+            };
+            let b = fs::read(e.path()).map_err(|err| io("read", &e.path(), err))?;
+            entries.push((format!("licenses/{}", name), b, 0o644));
+        }
+    }
+    write_bundle(dir, &m, entries)
 }
 
 fn write_bundle(dir: &Path, m: &manifest::Summary, mut entries: Vec<(String, Vec<u8>, u32)>) -> Result<PathBuf, Fail> {

@@ -10,7 +10,7 @@ by its `[[uses]]` name `level`, with the thresholds and a deadband as
     tower-app run       under the router's App host (needs a run/ grants file)
     tower-app pack      dist/tank-alarm-py-1.0.0.tar.gz
 
-It needs edge-runtime 1.1~beta.2 or newer on the router, as every Python App
+It needs edge-runtime 1.1 or newer on the router, as every Python App
 does: its interpreter uses WebAssembly exception handling.
 
 With `tower-app run`, map `level` yourself in `run/grants.conf`:

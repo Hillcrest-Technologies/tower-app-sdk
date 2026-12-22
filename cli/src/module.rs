@@ -23,10 +23,10 @@
 //!     (precheck);
 //!   - app_init and app_tick exported as () -> (), app_on_tag, when
 //!     exported, as (i32, i32, f64, i32) -> (), and app_on_config, when
-//!     exported, as () -> () (load_app, export_of; edge-runtime 1.2~beta.1
+//!     exported, as () -> () (load_app, export_of; edge-runtime 1.2.0
 //!     calls it, an older one never looks it up), and app_on_net, when
 //!     exported, as (i32, i32, i32) -> () (api 3; a host before
-//!     1.2~beta.4 never looks it up);
+//!     1.2.0 never looks it up);
 //!   - the module not empty and at most APP_WASM_MAX, 4 MiB (read_wasm).
 //!
 //! BOUNDARY. A module this passes can still be refused by the host for what
@@ -46,17 +46,17 @@ const HOST_API: &[(&str, &[u8], &[u8])] = &[
     ("now_ms", &[], &[I64]),
     ("config_get", &[I32, I32, I32, I32], &[I32]),
     ("write", &[I32, I32, I32, I32, F64], &[I32]),
-    // THE ASKS (agent-c/src/runtime/apps.h): edge-runtime 1.1~beta.8 on.
+    // THE ASKS (agent-c/src/runtime/apps.h): edge-runtime 1.1 on.
     ("read_now", &[I32, I32], &[I32]),
     ("write_req", &[I32, I32, F64], &[I32]),
     ("store_get", &[I32, I32, I32], &[I32]),
     ("store_set", &[I32, I32, F64], &[I32]),
-    // THE NETWORK (apps.h; api 3): edge-runtime 1.2~beta.5 on.
+    // THE NETWORK (apps.h; api 3): edge-runtime 1.2.0 on.
     ("net_connect", &[I32, I32, I32, I32, I32], &[I32]),
     ("net_send", &[I32, I32, I32], &[I32]),
     ("net_recv", &[I32, I32, I32], &[I32]),
     ("net_close", &[I32], &[I32]),
-    // PUBLISH (apps.h; api 3): edge-runtime 1.2~beta.6 on.
+    // PUBLISH (apps.h; api 3): edge-runtime 1.2.0 on.
     ("publish", &[I32, I32, F64], &[I32]),
 ];
 
@@ -64,22 +64,25 @@ const HOST_API: &[(&str, &[u8], &[u8])] = &[
 /// that has one runs nowhere older, and Tower installs it only where it
 /// runs (apps/catalog/wasm_engine.py uses_asks, the same list).
 pub const ASKS: &[&str] = &["read_now", "write_req", "store_get", "store_set"];
-pub const ASKS_RUNTIME: &str = "1.1~beta.8";
+pub const ASKS_RUNTIME: &str = "1.1";
 
 /// The imports only edge-runtime NET_RUNTIME and newer links (the network
 /// plan's step 2): Tower installs a module that has one only there
 /// (apps/catalog/wasm_engine.py uses_network, the same list, and
-/// requirements.APP_NETWORK_RUNTIME, the same version - 1.2~beta.4 served
-/// the calls, 1.2~beta.5 is the first that takes a "tls" entry).
+/// requirements.APP_NETWORK_RUNTIME, which names the pre-release build that
+/// first took a "tls" entry; 1.2.0 is the first RELEASED runtime with it, so
+/// that is the version partners are told - !904 re-cut those pre-release
+/// builds as 1.2.0, and docs/apps/test_runtime_names.py keeps their names
+/// out of the SDK).
 pub const NET: &[&str] = &["net_connect", "net_send", "net_recv", "net_close"];
-pub const NET_RUNTIME: &str = "1.2~beta.5";
+pub const NET_RUNTIME: &str = "1.2.0";
 
 /// The import only edge-runtime PUB_RUNTIME and newer links (board O,
 /// 2026-12-21): Tower installs a module that has it only there
 /// (apps/catalog/wasm_engine.py uses_publish, the same list, and
 /// requirements.APP_PUBLISH_RUNTIME, the same version).
 pub const PUB: &[&str] = &["publish"];
-pub const PUB_RUNTIME: &str = "1.2~beta.6";
+pub const PUB_RUNTIME: &str = "1.2.0";
 
 /// Whether a module imports publish.
 pub fn uses_pub(wasm: &[u8]) -> bool {
@@ -303,7 +306,7 @@ pub fn read(p: &std::path::Path) -> Result<Vec<u8>, ReadErr> {
 /// proposal is wasmparser's default, and a module using one the engine
 /// leaves out (GC, threads, memory64, tail calls) passes here and is
 /// refused at load - module.rs's head says so for the rest of the list.
-/// An App with exceptions needs edge-runtime 1.1~beta.2 on the router
+/// An App with exceptions needs edge-runtime 1.1 on the router
 /// (beta.1 ran it on a 16 KiB stack, two Python calls deep - !755);
 /// Tower holds that, not this check.
 pub fn features() -> wasmparser::WasmFeatures {
@@ -323,7 +326,7 @@ pub fn uses_exceptions(wasm: &[u8]) -> bool {
 
 /// What check and build say of such a module: a router whose runtime is
 /// older cannot load it, and Tower installs it only where it runs.
-pub const EXCEPTIONS_NOTE: &str = "note: this module uses WebAssembly exception handling (every Python App does): it runs on edge-runtime 1.1~beta.2 or newer, and Tower installs it only on routers that have it";
+pub const EXCEPTIONS_NOTE: &str = "note: this module uses WebAssembly exception handling (every Python App does): it runs on edge-runtime 1.1 or newer, and Tower installs it only on routers that have it";
 
 /// The first exnref instruction in a module that validated, or None: what
 /// WAMR 2.4.5 refuses at load, said here first. Only the two instructions

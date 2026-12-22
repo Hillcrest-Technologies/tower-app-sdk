@@ -7,7 +7,7 @@
 name = "tower-app"
 version = "0.1.0"
 edition = "2021"
-description = "Safe wrappers over the Tower App host API (module tower, api 1)"
+description = "Safe wrappers over the Tower App host API (module tower, host API version 1)"
 license = "Apache-2.0"
 publish = false
 

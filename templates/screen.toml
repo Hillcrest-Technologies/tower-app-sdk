@@ -1,0 +1,29 @@
+# {{name}}'s screens in Tower: what people see and press. Optional, whole and
+# in each part - with nothing here Tower draws the App's settings and what it
+# uses. Tower reads this file and no router does, so a mistake here never
+# stops the App. `tower-app check` reads it as Tower will. For example:
+#
+#   [start]                       a Start and a Stop button for the App
+#   setting = "enable"            a [[config]] switch: router, default false
+#   start = "Start pumping"
+#   stop = "Stop pumping"
+#   question = "Start pumping now?"
+#   lists = ["target"]            the settings the question repeats
+#
+#   [show]                        up to four values at the top
+#   uses = ["motor_freq"]
+#
+#   [status]                      a [[publish]] key whose number is the state
+#   key = "state"
+#
+#   [[say]]                       and what each number means, in words
+#   value = 1
+#   text = "Pumping at {motor_freq}, target {target}."
+#   tone = "good"                 info, good, warning or problem
+#
+#   [[profile]]                   tags to suggest for one equipment profile
+#   stem = "acme-drive"
+#   equipment = "drive"
+#   tags = ["motor_freq=Trends.MotorFreq"]
+#
+# Every key: https://docs.wellremote.net/screen/

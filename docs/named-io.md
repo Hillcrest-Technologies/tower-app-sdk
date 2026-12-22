@@ -34,17 +34,20 @@ min_interval_ms = 1000
 
 | Key | Required | Value |
 |---|---|---|
-| `key` | yes | a quoted word of up to 31 characters, no spaces, dots, quotes or `: = ,`; each key once |
+| `key` | yes | quoted, up to 31 printable ASCII characters, none of `. " ' : = , * > [ ] { } # \` and no spaces; each key once |
 | `label` | yes | quoted, 1 to 64 bytes: what an administrator reads |
 | `description` | no | quoted, at most 200 bytes |
 
-At most 8.
+At most 8. Declare one for each piece of equipment your App tells apart: three tanks are
+three `[[equipment]]` keys. On each router Tower binds each key to the one equipment whose
+model the approval covers; where two fit, the customer's administrator picks which is which
+on that router. A key bound to nothing reads every use on it as missing, and the others work.
 
 ## `[[uses]]`
 
 | Key | Required | Value |
 |---|---|---|
-| `name` | yes | a quoted word of up to 31 characters, no spaces, dots, quotes or `: = ,`: the name your code passes; each name once |
+| `name` | yes | quoted, the same rule as an equipment key: the name your code passes; each name once |
 | `label` | yes | quoted, 1 to 64 bytes |
 | `equipment` | yes | the `key` of an `[[equipment]]` this manifest declares |
 | `access` | yes | `"read"` or `"write"` |
@@ -52,12 +55,56 @@ At most 8.
 | `min`, `max` | no | numbers; `min` no higher than `max`. For a write, the range it may ever ask for |
 | `min_interval_ms` | no | a write only: 0 to 86400000, at least this long between two writes |
 
-At most 32. Tower's approval of each router can narrow a write's range and lengthen its
+At most 32. At api 2 and 3 an App reads only its own uses and its own `app.<name>.` tags,
+never another App's, and a use is always a register of the router's equipment. Tower's approval of each
+router can narrow a write's range and lengthen its
 interval, never the reverse.
+
+A write use may be any register or coil the equipment's profile lets Modbus write: a
+setpoint, a mode, or a command such as start or stop, on any kind of equipment. Every write
+use gets the same review and approval; none is refused or limited for being a command.
+
+## How Tower maps your uses
+
+When an App is approved, a Hillcrest administrator maps each of its uses to a register, once
+for each equipment model (Tower's Modbus profile for it) the App supports. Every router with
+that model then uses the same mapping, and so does your App's next version. Tower suggests a register for each use: one whose name
+holds every word of the use's name (`motor_freq` suggests `MotorFreq`, never
+`DriveFreqSet`), the one that shares most words with the use's label and unit where several
+do, and for a write use only a register Modbus can write. The administrator checks each
+suggestion and picks the rest by hand.
+
+So name and label your uses in the words the equipment's registers use. If you know which
+register each use means on a model, send Hillcrest that table with your first version: it is
+what the administrator maps from.
+
+## Reading and writing on the router
+
+**How often a use is read.** The router polls each piece of equipment on two intervals of its
+own, fast and slow, that the customer sets in Tower for that router; a use is read on its
+register's interval. There is no interval per App or per use. Every polled value is also sent
+to the platform, so a faster poll costs the router's data too. When your App needs a value
+more often than its poll, ask for it with [`read_now`](host-api.md#read_now): a fresh read of
+one use, answered in `app_on_reply`, at most every 500 ms per use, two at a time and eight a
+tick ([Limits](limits.md)). Its value is your App's alone and is not sent to the platform.
+
+**What a value says.** `tag_get` answers a use's last polled value and its quality: a value
+from the equipment is good or bad, never stale. It carries no time: to know how old a value
+is, note `now_ms()` when `app_on_tag` hands you each new one, or ask `read_now`.
+
+**How a write goes out.** A write is sent at once, not on the next poll, whatever the
+register's interval: a holding register with function 06 (16 when the value takes more than
+one register), a coil with function 05. `write_req` hands the register's value read back
+after the write in `app_on_reply`; `tower_write_use` does not wait for it.
+
+**Nothing arbitrates writers.** Another App, or a person in Tower, may write the same
+register: the last write wins, and the router does not tell your App. Write as if the value
+can change under you, and read it back when it matters. When your App ends, is stopped or is
+removed, the router writes nothing on its behalf: the equipment keeps the last value written.
 
 ## Using them from your code
 
-The host functions are the same as at api 1; what changes is what a name means. In C:
+The host functions are the same at every api; what changes is what a name means. In C:
 
 ```c
 double level;
@@ -83,8 +130,10 @@ way, and `write_use("speed_set", 45.0)` writes through a use. A refused write is
 within a tick's 16, and the first one past them; the rest of that tick's are only answered
 (`TOWER_E_FULL`). At start the App's log names the uses this router maps to nothing.
 
-!!! warning "In the field today"
-    Tower does not deliver each router's mapping yet. Until it does, an api 2 App on a router
-    reads every use as missing, has every write refused, and runs on its settings' defaults.
-    Write your App so that "no reading" is safe, and test the mapped case with
+!!! info "Where the mapping reaches the router"
+    Tower sends each router's mapping, with your App's settings, in the router's config
+    package, by itself, to every router whose collector Tower configures, with Edge Light 12.6
+    or newer polling in bus mode - nearly every router. On any other router your App reads
+    every use as missing, has every write refused, and runs on its settings' defaults. Write
+    your App so that "no reading" is safe, and test the mapped case with
     [`tower-app run`](testing.md#grants-and-mappings).

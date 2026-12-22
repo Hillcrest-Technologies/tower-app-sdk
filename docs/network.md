@@ -2,7 +2,7 @@
 
 !!! info "Since SDK 0.3.2"
     The network calls came with SDK 0.3.2 ([Changelog](changelog.md#032-2026-12-20)) and run
-    on edge-runtime 1.2~beta.5 or newer.
+    on edge-runtime 1.2.0 or newer.
 
 An App can open connections to your own systems: an API it posts readings to, a historian it
 mirrors values into, a server it fetches a schedule from. It connects only to the places its
@@ -59,7 +59,7 @@ A host can come from a setting the customer's administrator types
 
     TOWER_EXPORT(app_tick) void app_tick(void)
     {
-        if (!conn)
+        if (conn <= 0)                              /* none, or refused */
             conn = tower_net_connect("endpoint");   /* a handle > 0 */
     }
 
@@ -228,6 +228,188 @@ signs, or whose own certificate carries the entry's `ca` pin, or a CA certificat
 chain does (see [app.toml](manifest.md#network) for how to make one). A server that sends its
 certificate alone is pinned by its own key. Either way the certificate must name the entry's
 host, be inside its dates by the router's clock, and be one for a server.
+
+## A drive write and a broker in one App { #drive-and-broker }
+
+An App that sets a drive's speed and also talks to a broker on the internet, such as a Kafka
+cluster, is **one api 3 App**. api 3 is api 2 with `[[network]]` and `[[publish]]` added, so
+its manifest takes the write `[[uses]]` and the `[[network]]` entry together. You do not need
+api 1 for the write: a write use reaches the drive's register (say its `FreqSet`) through the
+mapping Tower sends each router ([Equipment and named values](named-io.md)). And you do not
+need two Apps: at api 2 and 3 an App reads only its own uses and its own `app.<name>.` tags,
+so a second App could not hand it data.
+
+```toml
+name = "drive-broker"
+version = "1.0.0"
+api = 3
+description = "Sends a drive's frequency to a broker and sets the speed it answers."
+tick_ms = 1000
+
+[[equipment]]
+key = "drive"
+label = "The pump's drive"
+
+[[uses]]
+name = "motor_freq"
+label = "Motor frequency"
+equipment = "drive"
+access = "read"
+unit = "Hz"
+
+[[uses]]
+name = "freq_set"
+label = "Speed setpoint"
+equipment = "drive"
+access = "write"
+unit = "Hz"
+min = 30
+max = 60
+min_interval_ms = 5000
+
+[[config]]
+key = "broker_host"
+label = "Broker host"
+type = "text"
+default = ""
+scope = "router"
+
+[[network]]
+name = "broker"
+direction = "out"
+protocol = "tls"
+host = { config = "broker_host" }
+port = 9093
+purpose = "Send the drive's frequency and receive its speed setpoint"
+```
+
+The calls: read the frequency, send it, and write the setpoint that comes back.
+
+=== "C"
+
+    ```c
+    static int conn;
+
+    TOWER_EXPORT(app_tick) void app_tick(void)
+    {
+        double hz;
+
+        if (conn <= 0)                  /* none yet, or refused */
+            conn = tower_net_connect("broker");
+        else if (tag_get("motor_freq", 10, &hz) == TOWER_GOOD) {
+            /* encode hz in your broker's protocol and tower_net_send it */
+        }
+    }
+
+    TOWER_EXPORT(app_on_net) void app_on_net(int handle, int event, int why)
+    {
+        char buf[512];
+        int n;
+
+        if (event == TOWER_NET_READABLE) {
+            while ((n = tower_net_recv(handle, buf, sizeof buf)) > 0) {
+                double hz = 0; /* the setpoint, decoded from buf[0..n) */
+                tower_write_use("freq_set", hz);  /* TOWER_E_RANGE outside 30-60 */
+            }
+        } else if (event == TOWER_NET_CLOSED || event == TOWER_NET_REFUSED) {
+            tower_net_close(handle);
+            conn = 0;
+        }
+    }
+    ```
+
+=== "Rust"
+
+    ```rust
+    use tower_app::{net_close, net_connect, net_recv, tag_get, write_use, Conn, NetEvent, Quality};
+
+    static mut CONN: Option<Conn> = None;
+
+    #[no_mangle]
+    pub extern "C" fn app_tick() {
+        unsafe {
+            match CONN {
+                None => CONN = net_connect("broker").ok(),
+                Some(_) => {
+                    if let Ok((_hz, Quality::Good)) = tag_get("motor_freq") {
+                        // encode _hz in your broker's protocol and net_send it
+                    }
+                }
+            }
+        }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn app_on_net(handle: i32, event: i32, _why: i32) {
+        match NetEvent::from_raw(event) {
+            NetEvent::Readable => {
+                let mut buf = [0u8; 512];
+                while let Ok(n) = net_recv(handle, &mut buf) {
+                    if n == 0 { break; }
+                    let hz = 0.0; // the setpoint, decoded from buf[..n]
+                    let _ = write_use("freq_set", hz); // Err(Error::Range) outside 30-60
+                }
+            }
+            NetEvent::Closed | NetEvent::Refused => {
+                let _ = net_close(handle);
+                unsafe { CONN = None; }
+            }
+            _ => {}
+        }
+    }
+    ```
+
+=== "Python"
+
+    ```python
+    import tower
+
+    conn = None
+
+    def tick():
+        global conn
+        if conn is None:
+            conn = tower.net_connect("broker")
+            return
+        hz = tower.tag_get("motor_freq")     # None when there is no reading or it is bad
+        if hz is not None:
+            pass  # encode hz in your broker's protocol and tower.net_send it
+
+    def on_net(handle, event, why):
+        global conn
+        if event == tower.READABLE:
+            data = tower.net_recv(handle)
+            if data:
+                hz = 0.0  # the setpoint, decoded from data
+                tower.write_use("freq_set", hz)   # raises outside 30-60
+        elif event in (tower.CLOSED, tower.REFUSED):
+            tower.net_close(handle)
+            conn = None
+    ```
+
+What to know before you build it:
+
+- **The SDK carries no Kafka client.** The router gives your App a TLS connection and the
+  bytes on it; the protocol on top is your App's, as HTTP is in the
+  [level-post sample](samples.md#level-post). For Kafka that means its own wire protocol, or
+  an HTTPS endpoint in front of the cluster, such as a REST proxy, which is much less code.
+- **A Kafka client connects to more than one host.** It asks the first broker for the cluster
+  and is told each broker's address. Every one of them must be inside a `[[network]]` entry
+  (a network of up to `/24`, or one entry per broker, 16 entries at most), and the router
+  speaks TLS 1.2 only ([TLS](#tls)).
+- **The limits a client meets:** 8 connections open at once, 4 new ones a minute, a
+  connection closed after 10 minutes with nothing moving, and a monthly data limit (500 MB
+  unless the customer's administrator sets another). A producer that streams every reading
+  can reach it: batch, and send a summary.
+- **No secret to sign in with.** A setting is shown to everyone who sees the App and is no
+  place for a password or a token, and the router presents no client certificate. Use a broker
+  endpoint that takes your App by its network or by a pinned server, or one in front of it
+  that does.
+- **The write is held to the use's range and the router's mapping,** and to
+  `min_interval_ms`; a setpoint outside them is refused and never reaches the drive. A version
+  sent without source writes each use at most once a minute, whatever `min_interval_ms` says,
+  unless Hillcrest sets a shorter limit. On a router Tower sends no mapping to, `freq_set` is
+  refused and `motor_freq` reads as missing.
 
 ## Python
 

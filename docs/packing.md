@@ -12,7 +12,7 @@ tower-app pack
 - your source: every file in the project except `build/`, `dist/`, `target/` and `.git/`;
 - your lock file (`Cargo.lock` for a Rust App), so Tower's build resolves the same
   dependencies yours did;
-- `app.toml`;
+- `app.toml`, and [`screen.toml`](screen.md) when your App has one;
 - `app.wasm`, the module `pack` just built;
 - `SHA256SUMS`, a digest of every other file in the bundle.
 
@@ -50,7 +50,7 @@ What `submit` says, and its exit code:
 
 | Exit | Meaning |
 |---|---|
-| 0 | Tower took the version. It now shows on My Apps as *Checks running*. |
+| 0 | Tower took the version. It now shows on My Apps as *Checks running*, or *Waiting for review* for one sent without source. |
 | 1 | Tower refused the bundle, and says why: a file that does not match `SHA256SUMS`, a version already sent, an App name another partner holds. Fix it and submit again. |
 | 2 | Tower could not be asked: no address or key, a key Tower does not know, too many sends in an hour, or no answer. If the connection dropped, Tower may have the version: check My Apps before sending it again. |
 
@@ -75,9 +75,11 @@ tower-app submit --no-source --tower https://tower.example.com
 `--no-source` is for an App only your own customers run, when you keep its source to yourself.
 [Ways to ship an App](shipping.md) compares it with the other two ways.
 
-- **What it sends.** `submit --no-source` builds your App, then sends `app.toml` and `app.wasm`
-  alone, with their `SHA256SUMS`: no source and no lock file. Tower refuses a bundle sent this
-  way that holds anything else. It needs `curl`: **Send a version** on My Apps does not take
+- **What it sends.** `submit --no-source` builds your App, then sends `app.toml` and `app.wasm`,
+  and [`screen.toml`](screen.md) when there is one, with their `SHA256SUMS`: no source and no
+  lock file. A Python App's `licenses/` goes too (the
+  files directly in it), since its module holds MicroPython, wasi-libc and musl. Tower refuses a
+  bundle sent this way that holds anything else. It needs `curl`: **Send a version** on My Apps does not take
   such a bundle.
 - **What Tower checks.** That `app.toml` reads as the router reads it, and that `app.wasm` is a
   module a router loads that imports only the router's host API. Tower reads both from the
@@ -86,14 +88,17 @@ tower-app submit --no-source --tower https://tower.example.com
 - **Review.** The version waits for review at once. A Hillcrest reviewer allows it for your
   customers or refuses it; there is no *Changes asked*. Allowed, Tower signs your module as
   sent and packages it for every router family. My Apps then says *Allowed for own customers*.
-- **Who can install it.** Only the customers Hillcrest lists for your partner account. It is
+- **Who can install it.** Only the customers Hillcrest lists for your partner account: ask
+  Hillcrest to add one. Routers of a customer taken off the list keep the version they run and
+  get no newer one. It is
   never in the catalog, and a customer's administrator sees *Not reviewed by Hillcrest* before
   installing it and wherever it shows.
 - **Writes** are held to at most once a minute each unless Hillcrest sets a shorter limit
   for the App (down to once a second), inside the range the customer's administrator sets.
   Dev builds have no such limit.
-- **Updates.** Tower never installs a newer version of it by itself: a person presses
-  **Update** on the router.
+- **Updates.** Every new version waits for a reviewer again. Tower never installs it by
+  itself: a person at the customer presses **Update** on the router's Apps tab, which you
+  cannot do for them.
 - **One kind per App.** Tower refuses a version sent without source for an App that has a
   version in the catalog, and Hillcrest cannot add to the catalog a version of an App allowed
   for your own customers. To ship an App the other way, give it a new name.
@@ -126,7 +131,8 @@ of your source is the reviewer's and is not shown there.
 
 How a version gets there:
 
-- **You submit source, not a binary.** The bundle's `app.wasm` is there for comparison only.
+- **For the catalog you submit source, not a binary** (for the other ways, see
+  [Ways to ship an App](shipping.md)). The bundle's `app.wasm` is there for comparison only.
   Your source stays private to Hillcrest.
 - **Tower builds your App itself**, from that source, in the SDK's pinned build image, and the
   package it signs and delivers to routers is the one it built.
@@ -144,8 +150,9 @@ How a version gets there:
 version is received, when its checks fail, when changes are asked, when it is refused, when it
 is in the catalog, when it is allowed for your own customers, and when a dev build is ready to
 test. Each is on unless Hillcrest turns it off. To stop one for yourself alone, switch it off
-under **Emails** on My Apps, or press **Stop these emails** at the foot of the email; everyone
-else in your company still gets it. My Apps shows each state either way.
+under **Emails** on **Your profile** (the account menu, top right), or press **Stop these
+emails** at the foot of the email; everyone else in your company still gets it. My Apps shows
+each state either way.
 - **Delist an App** to take it out of the catalog: **More**, **Delist...** on its card on My Apps,
   with a reason for customers if you have one. No router is offered it to install or update
   from then on, and Tower takes no version of it; routers that run it keep it, their Apps tab

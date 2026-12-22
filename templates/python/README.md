@@ -22,6 +22,6 @@ and wasi-libc's (MIT, with musl's notice) and the SDK's (the Apache License
 2.0, and its NOTICE) - and travels with the App. The rest of this project
 is yours.
 
-A Python App needs edge-runtime 1.1~beta.2 or newer on the router: its
+A Python App needs edge-runtime 1.1 or newer on the router: its
 interpreter uses WebAssembly exception handling, which older runtimes do not
 run. `tower-app check` says so, and Tower installs it only where it runs.

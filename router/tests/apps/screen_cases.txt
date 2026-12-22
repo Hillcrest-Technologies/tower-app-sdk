@@ -1,0 +1,4980 @@
+# screen.toml cases both readers of it run (the App's screens in Tower).
+#
+# apps/catalog/test_app_screen.py runs them through Tower's
+# (apps/catalog/app_screen.py) and agent-c/apps-sdk/cli/tests/screen.rs
+# through tower-app check's (cli/src/screen.rs), so an author is refused on
+# their desk with the sentence Tower would say. Every case sits beside
+# screen_app.toml.
+#
+# THE FORMAT is manifest_cases.txt's: "=== ok" or "=== refused: <phrase>"
+# opens a case, and its text is every line after it up to the next "===" or
+# the end. A refusal must name <phrase> in its sentence. Lines before the
+# first "===" are this note.
+
+=== ok
+=== ok
+# nothing but a comment
+=== ok
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+=== ok
+# every part of it
+[start]
+setting = "enable"   # the switch
+start = "Start mixing"
+stop = "Stop mixing"
+question = "Start mixing now?"
+lists = ["target", "kind"]
+
+[show]
+uses = [
+  "speed", "speed_set",
+  "level", "mode",      # four at most
+]
+
+[status]
+key = "state"
+
+[[say]]
+value = 0
+text = "Ready to start."
+
+[[say]]
+value = 2
+text = "Mixing at {speed}, target {target}, {left_s} left."
+tone = "good"
+hint = ""
+
+[[say]]
+value = 9
+text = "Waiting: the motor isn't in automatic."
+tone = "problem"
+hint = "Set the operation mode to automatic, now {mode}."
+
+[profile_setting]
+setting = "kind"
+equipment = "motor"
+
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+choice = "BIG-2"
+tags = ["speed=Trends.Speed", "speed_set=Drive.SpeedSet"]
+not_needed = ["mode", "fault"]
+
+[[profile]]
+stem = "acme-2"
+equipment = "tank"
+tags = ["level=Tank.Level"]
+=== ok
+[profile_setting]
+setting = "note"
+equipment = "tank"
+[[profile]]
+stem = "acme-2"
+equipment = "tank"
+choice = "any text"
+=== ok
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+choice = "small"
+[profile_setting]
+setting = "kind"
+equipment = "motor"
+=== ok
+[[say]]
+value = 999999
+text = "Done \"well\"."
+[status]
+key = "state"
+=== refused: unknown section [starts]
+[starts]
+=== refused: unknown section [say]
+[say]
+=== refused: unknown section [[start]]
+[[start]]
+=== refused: gives [start] twice
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+=== refused: before its first section
+setting = "enable"
+=== refused: not key = value: hello
+[start]
+hello
+=== refused: [start] has an unknown key colour
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+colour = "red"
+=== refused: [start] gives stop twice
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+stop = "x"
+=== refused: [start] has no setting
+[start]
+start = "Start mixing"
+stop = "Stop mixing"
+=== refused: [start] has no start
+[start]
+setting = "enable"
+stop = "Stop mixing"
+=== refused: [start] has no stop
+[start]
+setting = "enable"
+start = "Start mixing"
+=== refused: [start] start must be a quoted string of 1 to 32 bytes
+[start]
+setting = "enable"
+start = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+stop = "Stop mixing"
+=== refused: [start] start must be a quoted string of 1 to 32 bytes
+[start]
+setting = "enable"
+start = "ééééééééééééééééé"
+stop = "Stop mixing"
+=== refused: [start] stop must be a quoted string
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = ""
+=== refused: [start] stop must be a quoted string
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = Stop
+=== refused: [start] stop must be a quoted string
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop\nnow"
+=== refused: question must be a quoted string of 1 to 120 bytes
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+question = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+=== refused: question has a { or }: only [[say]] takes names
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+question = "Start to {target}?"
+=== refused: setting names gone, which no [[config]] declares
+[start]
+setting = "gone"
+start = "Start mixing"
+stop = "Stop mixing"
+=== refused: setting target must be a [[config]] of type switch
+[start]
+setting = "target"
+start = "Start mixing"
+stop = "Stop mixing"
+=== refused: setting shared must be a [[config]] of type switch
+[start]
+setting = "shared"
+start = "Start mixing"
+stop = "Stop mixing"
+=== refused: setting auto must have default false
+[start]
+setting = "auto"
+start = "Start mixing"
+stop = "Stop mixing"
+=== refused: lists must be a list of 1 to 8
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+lists = []
+=== refused: lists must be a list of 1 to 8
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+lists = "target"
+=== refused: lists names target twice
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+lists = ["target", "target"]
+=== refused: lists names speed, which no [[config]] declares
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+lists = ["speed"]
+=== refused: lists names enable, the switch itself
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+lists = ["enable"]
+=== refused: [show] has no uses
+[show]
+=== refused: [show] uses must be a list of 1 to 4
+[show]
+uses = ["speed", "speed_set", "mode", "fault", "level"]
+=== refused: [show] uses names speed twice
+[show]
+uses = ["speed", "speed"]
+=== refused: [show] uses names target, which no [[uses]] declares
+[show]
+uses = ["target"]
+=== refused: [status] has no key
+[status]
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: [status] key names speed, which no [[publish]] declares
+[status]
+key = "speed"
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: [status] rests on [[publish]] runs, which must have an every of 5m or less
+[status]
+key = "runs"
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: [status] rests on [[publish]] hours, which must have an every of 5m or less
+[status]
+key = "hours"
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: a [status] and no [[say]]
+[status]
+key = "state"
+=== refused: a [[say]] and no [status]
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: [[say]] has no value
+[status]
+key = "state"
+[[say]]
+text = "x"
+=== refused: [[say]] has no text
+[status]
+key = "state"
+[[say]]
+value = 1
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: [[say]] value must be a whole number from 0 to 999999
+[status]
+key = "state"
+[[say]]
+value = -1
+text = "x"
+=== refused: [[say]] value must be a whole number from 0 to 999999
+[status]
+key = "state"
+[[say]]
+value = 1.5
+text = "x"
+=== refused: [[say]] value must be a whole number from 0 to 999999
+[status]
+key = "state"
+[[say]]
+value = "1"
+text = "x"
+=== refused: [[say]] value must be a whole number from 0 to 999999
+[status]
+key = "state"
+[[say]]
+value = 1000000
+text = "x"
+=== refused: [[say]] value must be a whole number from 0 to 999999
+[status]
+key = "state"
+[[say]]
+value = 1 2
+text = "x"
+=== refused: [[say]] text must be a quoted string of 1 to 160 bytes
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+=== refused: [[say]] hint must be a quoted string of 0 to 200 bytes
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "Mixing."
+hint = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+=== refused: tone must be one of info, good, warning, problem
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "Mixing."
+tone = "red"
+=== refused: lists [[say]] 1 twice
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "Mixing."
+[[say]]
+value = 1
+text = "Mixing."
+=== refused: lists more than 32 [[say]]
+[status]
+key = "state"
+[[say]]
+value = 0
+text = "Mixing."
+[[say]]
+value = 1
+text = "Mixing."
+[[say]]
+value = 2
+text = "Mixing."
+[[say]]
+value = 3
+text = "Mixing."
+[[say]]
+value = 4
+text = "Mixing."
+[[say]]
+value = 5
+text = "Mixing."
+[[say]]
+value = 6
+text = "Mixing."
+[[say]]
+value = 7
+text = "Mixing."
+[[say]]
+value = 8
+text = "Mixing."
+[[say]]
+value = 9
+text = "Mixing."
+[[say]]
+value = 10
+text = "Mixing."
+[[say]]
+value = 11
+text = "Mixing."
+[[say]]
+value = 12
+text = "Mixing."
+[[say]]
+value = 13
+text = "Mixing."
+[[say]]
+value = 14
+text = "Mixing."
+[[say]]
+value = 15
+text = "Mixing."
+[[say]]
+value = 16
+text = "Mixing."
+[[say]]
+value = 17
+text = "Mixing."
+[[say]]
+value = 18
+text = "Mixing."
+[[say]]
+value = 19
+text = "Mixing."
+[[say]]
+value = 20
+text = "Mixing."
+[[say]]
+value = 21
+text = "Mixing."
+[[say]]
+value = 22
+text = "Mixing."
+[[say]]
+value = 23
+text = "Mixing."
+[[say]]
+value = 24
+text = "Mixing."
+[[say]]
+value = 25
+text = "Mixing."
+[[say]]
+value = 26
+text = "Mixing."
+[[say]]
+value = 27
+text = "Mixing."
+[[say]]
+value = 28
+text = "Mixing."
+[[say]]
+value = 29
+text = "Mixing."
+[[say]]
+value = 30
+text = "Mixing."
+[[say]]
+value = 31
+text = "Mixing."
+[[say]]
+value = 32
+text = "Mixing."
+=== refused: [[say]] 1 text has a { or } that is not around one name
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{target"
+=== refused: [[say]] 1 text has a { or } that is not around one name
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "target}"
+=== refused: [[say]] 1 text has a { or } that is not around one name
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{a{target}}"
+=== refused: [[say]] 1 text has a { or } that is not around one name
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "}{target}"
+=== refused: [[say]] 1 text has a { or } that is not around one name
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{target}}"
+=== refused: [[say]] 1 text names {gone}, which is no setting, use or [[publish]] key
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{gone}"
+=== refused: [[say]] 1 text names {}, which is no setting
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{}"
+=== refused: [[say]] 1 text names { target }, which is no setting
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{ target }"
+=== refused: [[say]] 1 text names {level}, which is more than one of a setting, a use and a [[publish]] key
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{level}"
+=== refused: [[say]] 1 text rests on [[publish]] runs, which must have an every of 5m or less
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "{runs}"
+=== refused: [[say]] 1 hint names {gone}
+[status]
+key = "state"
+[[say]]
+value = 1
+text = "Mixing."
+hint = "{gone}"
+=== refused: [profile_setting] has no equipment
+[profile_setting]
+setting = "kind"
+=== refused: [profile_setting] setting names gone, which no [[config]] declares
+[profile_setting]
+setting = "gone"
+equipment = "motor"
+=== refused: [profile_setting] setting target must be a [[config]] of type choice or text
+[profile_setting]
+setting = "target"
+equipment = "motor"
+=== refused: [profile_setting] is on equipment pump, which no [[equipment]] declares
+[profile_setting]
+setting = "kind"
+equipment = "pump"
+=== refused: [[profile]] has no stem
+[[profile]]
+equipment = "motor"
+=== refused: [[profile]] acme-2 is on equipment pump, which no [[equipment]] declares
+[[profile]]
+stem = "acme-2"
+equipment = "pump"
+not_needed = ["mode"]
+=== refused: [[profile]] acme-2 says nothing
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+=== refused: acme-2 has a choice, and no [profile_setting] is on equipment motor
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+choice = "small"
+=== refused: acme-2 has a choice, and no [profile_setting] is on equipment tank
+[profile_setting]
+setting = "kind"
+equipment = "motor"
+[[profile]]
+stem = "acme-2"
+equipment = "tank"
+choice = "small"
+=== refused: choice big is not one of setting kind's choices
+[profile_setting]
+setting = "kind"
+equipment = "motor"
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+choice = "big"
+=== refused: tags must each be "<use>=<tag>", and one is speed
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["speed"]
+=== refused: tags must each be "<use>=<tag>", and one is speed=
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["speed="]
+=== refused: tags must each be "<use>=<tag>", and one is speed=a b
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["speed=a b"]
+=== refused: tags must each be "<use>=<tag>", and one is speed=a=b
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["speed=a=b"]
+=== refused: tags names gone, which no [[uses]] declares
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["gone=A.B"]
+=== refused: tags names level, which is not on equipment motor
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["level=A.B"]
+=== refused: tags names speed twice
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["speed=A.B", "speed=A.C"]
+=== refused: not_needed names speed_set, a write: only a read may be left empty
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+not_needed = ["speed_set"]
+=== refused: not_needed names mode twice
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+not_needed = ["mode", "mode"]
+=== refused: not_needed names level, which is not on equipment motor
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+not_needed = ["level"]
+=== refused: gives mode a tag and says it is not needed
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+tags = ["mode=A.B"]
+not_needed = ["mode"]
+=== refused: lists [[profile]] acme-2 on equipment motor twice
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "acme-2"
+equipment = "motor"
+not_needed = ["mode"]
+=== refused: lists more than 64 [[profile]]
+[[profile]]
+stem = "p0"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p1"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p2"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p3"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p4"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p5"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p6"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p7"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p8"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p9"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p10"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p11"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p12"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p13"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p14"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p15"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p16"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p17"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p18"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p19"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p20"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p21"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p22"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p23"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p24"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p25"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p26"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p27"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p28"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p29"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p30"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p31"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p32"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p33"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p34"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p35"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p36"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p37"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p38"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p39"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p40"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p41"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p42"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p43"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p44"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p45"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p46"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p47"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p48"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p49"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p50"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p51"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p52"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p53"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p54"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p55"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p56"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p57"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p58"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p59"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p60"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p61"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p62"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p63"
+equipment = "motor"
+not_needed = ["mode"]
+[[profile]]
+stem = "p64"
+equipment = "motor"
+not_needed = ["mode"]
+=== refused: a line longer than 4095 bytes
+[show]
+uses = ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]
+=== refused: screen.toml is more than 16384 bytes
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x
+# x

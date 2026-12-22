@@ -789,8 +789,7 @@ fn quoted_fields_and_loose_numbers_reach_the_app() {
 }
 
 /// api 2 with no mapping: a router (or a run) whose [[app]] section maps
-/// `level` to nothing - here, no section at all, which is every router until
-/// Tower delivers one - gives tank-alarm no reading, so both alarms go out
+/// `level` to nothing - here, no section at all, as on a router Tower sends none to - gives tank-alarm no reading, so both alarms go out
 /// bad and the host says which use is unmapped (S3).
 #[test]
 fn tank_alarm_without_a_mapping_reads_no_level() {

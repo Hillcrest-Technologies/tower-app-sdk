@@ -11,7 +11,7 @@ says what it sends and publishes.
     tower-app pack      dist/level-post-1.0.0.tar.gz
 
 It needs a router runtime that serves the network calls and TLS:
-edge-runtime 1.2~beta.5 or later. Tower installs it nowhere older.
+edge-runtime 1.2.0 or later. Tower installs it nowhere older.
 
 The `[[network]]` entry `endpoint` is a `"tls"` entry whose host comes from
 the setting `endpoint_host`: the App opens it by name, the router resolves

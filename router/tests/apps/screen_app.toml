@@ -1,0 +1,114 @@
+# The app.toml every case in screen_cases.txt sits beside.
+name = "mixer"
+version = "1.0.0"
+api = 3
+
+[[equipment]]
+key = "motor"
+label = "Mixer motor"
+
+[[equipment]]
+key = "tank"
+label = "Tank level sensor"
+
+[[uses]]
+name = "speed"
+label = "Motor speed"
+equipment = "motor"
+access = "read"
+
+[[uses]]
+name = "speed_set"
+label = "Speed setpoint"
+equipment = "motor"
+access = "write"
+min = 0
+max = 100
+
+[[uses]]
+name = "mode"
+label = "Operation mode"
+equipment = "motor"
+access = "read"
+
+[[uses]]
+name = "fault"
+label = "Motor fault"
+equipment = "motor"
+access = "read"
+
+[[uses]]
+name = "level"
+label = "Tank level"
+equipment = "tank"
+access = "read"
+
+[[config]]
+key = "enable"
+label = "Enable"
+type = "switch"
+default = false
+scope = "router"
+
+[[config]]
+key = "auto"
+label = "Start by itself"
+type = "switch"
+default = true
+scope = "router"
+
+[[config]]
+key = "shared"
+label = "For every router"
+type = "switch"
+default = false
+scope = "fleet"
+
+[[config]]
+key = "target"
+label = "Target speed"
+type = "number"
+default = 50
+scope = "router"
+
+[[config]]
+key = "kind"
+label = "Motor kind"
+type = "choice"
+choices = ["small", "BIG-2"]
+default = "small"
+scope = "router"
+
+[[config]]
+key = "note"
+label = "Note"
+type = "text"
+default = ""
+scope = "router"
+
+[[config]]
+key = "level"
+label = "Named as a use is"
+type = "number"
+default = 1
+scope = "router"
+
+[[publish]]
+key = "state"
+label = "State"
+every = "1m"
+
+[[publish]]
+key = "left_s"
+label = "Time left"
+unit = "s"
+every = "5m"
+
+[[publish]]
+key = "runs"
+label = "Runs"
+
+[[publish]]
+key = "hours"
+label = "Hours run"
+every = "1h"

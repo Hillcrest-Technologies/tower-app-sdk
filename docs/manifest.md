@@ -6,8 +6,9 @@ accepts is one a router accepts, and when it refuses one, you read the router's 
 
 There are three versions of the manifest, chosen by its `api` key:
 
-- **api 3**, api 2 with [`[[network]]`](#network): the places on the internet your App may
-  connect to. Use it when your App talks to your own systems; otherwise api 2 is enough.
+- **api 3**, api 2 with [`[[network]]`](#network) and [`[[publish]]`](#publish). Use it when
+  your App connects to your own systems or sends values to the customer's dashboards;
+  otherwise api 2 is enough.
 - **api 2**, for every new App. The App names the equipment it works with and the values it
   uses **by meaning** (`[[equipment]]`, `[[uses]]`), and declares typed settings Tower draws
   as a form (`[[config]]`). Each router maps those names to its own equipment, so one App
@@ -17,7 +18,9 @@ There are three versions of the manifest, chosen by its `api` key:
   [described at the end](#api-1-deprecated).
 
 A manifest of one api refuses the other's sections: api 2 and 3 refuse api 1's, and only
-api 3 takes `[[network]]`. Each needs a router runtime that reads it; an older one refuses the
+api 3 takes `[[network]]`. api 3 takes everything api 2 does, so one App can write a drive
+through a write `[[uses]]` and talk to the internet through `[[network]]`: see
+[a drive write and a broker in one App](network.md#drive-and-broker). Each needs a router runtime that reads it; an older one refuses the
 manifest with "asks for api 2" or "asks for api 3".
 
 ```toml
@@ -57,16 +60,20 @@ next one starts. Comments start with `#`. An array may span lines.
 | `version` | yes | quoted, 1 to 32 characters |
 | `api` | yes | `2`, `3` with `[[network]]` or `[[publish]]` (or `1`, deprecated) |
 | `description` | no | quoted, at most 200 bytes: what the App does, shown to administrators |
-| `memory_pages` | no | 1 to 64 pages of 64 KiB the App may use; default 16. The SDK's builds start with 2 |
+| `memory_pages` | no | 1 to 64 pages of 64 KiB the App may use; default 16. The C and Rust starters use 2, the Python starter 8 |
 | `tick_ms` | no | 100 to 60000, how often `app_tick` runs; default 1000 |
 
 ## `[[equipment]]`, `[[uses]]` and `[[config]]`
 
-| Section | What it declares | At most | Page |
-|---|---|---|---|
-| `[[equipment]]` | each piece of equipment the App works with: a key, a label, a description | 8 | [Equipment and named values](named-io.md) |
-| `[[uses]]` | each value the App reads or writes, by its meaning | 32 | [Equipment and named values](named-io.md) |
-| `[[config]]` | each setting, typed: number, choice, switch, text or duration | 32 | [Settings](settings.md) |
+| Section | What it declares | Its key or name | At most | Page |
+|---|---|---|---|---|
+| `[[equipment]]` | each piece of equipment the App works with: a key, a label, a description | `key`: up to 31 printable ASCII characters, none of `. " ' : = , * > [ ] { } # \` and no spaces | 8 | [Equipment and named values](named-io.md) |
+| `[[uses]]` | each value the App reads or writes, by its meaning | `name`: the same rule as an equipment key | 32 | [Equipment and named values](named-io.md) |
+| `[[config]]` | each setting, typed: number, choice, switch, text or duration | `key`: letters, digits, `_` and `-`, up to 63 characters | 32 | [Settings](settings.md) |
+| `[[network]]` (api 3) | each place on the internet the App may connect to | `name`: letters, digits and `_`, up to 32 characters | 16 | [below](#network), [Network](network.md) |
+| `[[publish]]` (api 3) | each value the App sends to the platform | `key`: letters, digits and `_`, up to 32 characters | 32 | [below](#publish) |
+
+Each key or name is given once in its table.
 
 An App may declare none of them: the SDK's starter reads nothing and has one setting.
 
@@ -77,7 +84,7 @@ connection to. Your App names the entry, never an address, so it cannot reach an
 manifest does not list. An App with no `[[network]]` has no network.
 
 Tower takes api-3 versions, and its reviewer sees each version's entries. Routers connect from
-edge-runtime 1.2~beta.5, once the customer's administrator approves the entries. The
+edge-runtime 1.2.0, once the customer's administrator approves the entries. The
 calls that open a connection are on the [Network](network.md) page.
 
 ```toml
@@ -120,7 +127,7 @@ is reviewed by a person at Hillcrest, and a private address in an entry is raise
 reviewer. Each customer's administrator approves the entries before the version
 installs on their routers.
 
-From edge-runtime 1.2~beta.5, a `"tls"` entry is trusted when the router's CA bundle signs the server's certificate chain, or
+From edge-runtime 1.2.0, a `"tls"` entry is trusted when the router's CA bundle signs the server's certificate chain, or
 when the server's own certificate carries the entry's `ca` key, or when a CA certificate the
 server sends in its chain carries it and signs the server's. A CA the server does not send cannot
 be found by its key, so for a server that sends its certificate alone, pin the server's own
@@ -153,6 +160,13 @@ unit = "%"               # optional
 every = "1m"             # optional: at most this often; none sends on change
 ```
 
+Nothing is sent until your App calls `publish`: the router sends nothing on a schedule of its
+own. Call it every tick with the current value. With no `every`, a value equal to the last
+one sent is not sent again, and a change within a second of the last is dropped, not kept
+for later. Give a key an `every` when the dashboard must keep receiving it while it does not
+change. `publish` takes a finite number and no quality: when your App has no good reading,
+send nothing, and the key stops updating on the dashboard.
+
 | Key | Value |
 |---|---|
 | `key` | 1 to 32 letters, digits and `_`, quoted; once in the App |
@@ -161,14 +175,21 @@ every = "1m"             # optional: at most this often; none sends on change
 | `every` | optional: a duration from `"1s"` to `"24h"`, such as `"1m"`. The value goes at most this often, and a `publish` sooner is dropped. With no `every` the value goes when it changes, at most once a second, and the same value again sends nothing |
 
 At most 32 tables. A dropped value is not kept for later: the next `publish` sends the newer
-value. The router counts the values it dropped. A dev build publishes as a reviewed version
+value. The router counts the values it dropped.
+
+Each value carries the router's time when it was published (none while the router's clock is
+not yet set). While the router is offline it keeps the values to send, with its own readings,
+and sends them when it is back ([Limits](limits.md)). Only `[[publish]]` values leave the
+router this way: your App's log lines stay on the router, where the customer reads them in
+Tower. A dev build publishes as a reviewed version
 does.
 
-Routers take `[[publish]]` and the `publish` call from edge-runtime 1.2~beta.6. Tower refuses a
+Routers take `[[publish]]` and the `publish` call from edge-runtime 1.2.0. Tower refuses a
 version whose module calls `publish` and whose `app.toml` lists no `[[publish]]`, as
 `tower-app check` does. The values reach the platform from routers with Edge Light 13.7 and
-edge-runtime 1.2.0 or newer that poll in bus mode and whose collector Tower configures (nearly
-every router): Tower adds your keys to the router's
+edge-runtime 1.2.0 or newer that poll in bus mode and whose collector Tower configures. Nearly
+every router meets the last two; Edge Light 13.7 is on the early-access channel today, and a
+router gets it when its customer installs it, not with your App. Tower adds your keys to the router's
 configuration when it has your App installed. On other routers `publish` returns as it does
 there and the value stays on the router. A router sends at most 64 such values in all, shared
 with its other calculated values, and leaves out a key past them.

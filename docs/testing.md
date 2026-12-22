@@ -57,6 +57,10 @@ tower-app run: tank-alarm 2.0.0, tick 1000 ms, grants run/grants.conf
   **sent**, then answered by the stand-in, as `--writes` says.
 - **modbus**: each read and write the stand-in answered, and what it answered.
 
+An App with [`[[publish]]`](manifest.md#publish) gets one more block at the end, *sends to the
+platform*: each key's tag, the platform key it goes as, and whether anything was sent. A value
+the router would drop, inside `every` or a second, is not shown.
+
 The summary folds each tag's values so you can compare a run with what you expected at a
 glance.
 
@@ -142,7 +146,8 @@ A read use reads the tag `<equipment key>.<register>`, here `tank1.level`, which
 file feeds. A write use is sent to that register. An empty field means no limit from the
 mapping, and a mapping can only narrow your manifest's range and interval. A use the file
 does not map reads as missing and its writes are refused: with no file at all, that is every
-use, which is how an App runs on a router until Tower delivers its mapping.
+use, which is how an App runs on a router Tower sends no mapping to
+([Equipment and named values](named-io.md)).
 
 ### api 1 (deprecated): grants
 

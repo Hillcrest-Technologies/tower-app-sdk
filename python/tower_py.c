@@ -41,7 +41,7 @@
  * `tower-app build` links for an App whose app.toml lists [[network]].
  * WHY two: Tower's install gate reads the module's imports
  * (wasm_engine.uses_network), and a module that imports net_* installs
- * only on edge-runtime 1.2~beta.5 and newer - so one library carrying the
+ * only on edge-runtime 1.2.0 and newer - so one library carrying the
  * calls would hold every Python App to that runtime, network or not.
  * BOUNDARY: an App without [[network]] gets no tower.net_* at all, so a
  * call fails with AttributeError where a C App would fail to link.

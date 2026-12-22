@@ -33,7 +33,7 @@ docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
 On macOS and Windows, `tower-app run` uses that image by itself when Docker is installed
 (see [Testing with run](testing.md)). It looks for it as `tower-app-sdk:<version>`, where
 `<version>` is the one `tower-app --version` prints (`tower-app 0.3.3 (host api 1)` is
-0.3.3), so tag the image you pulled with that name once, or set `TOWER_APP_IMAGE` to its
+0.3.3; "host api 1" is the version of the host functions, which every manifest `api` uses), so tag the image you pulled with that name once, or set `TOWER_APP_IMAGE` to its
 full name:
 
 ```sh
@@ -69,6 +69,7 @@ tower-app new my-app            # a C project in ./my-app
 cd my-app
 tower-app build                 # src/*.c -> build/app.wasm
 tower-app check                 # app.toml and build/app.wasm, as a router reads them
+tower-app preview               # your App's screens in Tower, as text
 tower-app run --ticks 5         # five ticks under the router's own host
 ```
 
@@ -77,6 +78,7 @@ tower-app run --ticks 5         # five ticks under the router's own host
 ```
 my-app/
   app.toml          the manifest
+  screen.toml       optional: how people meet the App in Tower (all comments)
   src/main.c        the App: app_init and app_tick
   include/tower.h   the host API, copied from this SDK
   README.md
@@ -118,7 +120,7 @@ allocator, and gives you the host API as safe functions:
 | `tag_subscribe` | `tag_subscribe(pattern) -> Result<Subscription, Error>`; `Subscription::name(len, &mut buf)` |
 | `tag_publish` | `tag_publish(name, value, Quality) -> Result<(), Error>` |
 | `tower_write_use` (api 2) | `write_use(name, value) -> Result<(), Error>` |
-| `write` (api 1) | `write(role, register, value) -> Result<(), Error>` |
+| `write` (api 1, deprecated) | `write(role, register, value) -> Result<(), Error>` |
 | `log` | `log(Level, text)` |
 | `now_ms` | `now_ms() -> i64` |
 | `config_get` | `config_get(key, &mut buf) -> Result<&str, ConfigError>`; `config_f64(key)`, `config_duration_ms(key)`, `config_switch(key)` |
@@ -151,7 +153,7 @@ tower-app build                 # app.py -> build/app.wasm, with MicroPython ins
 tower-app run --ticks 5
 ```
 
-A Python project is `app.toml`, `app.py`, a `README.md` and `licenses/` (the notices of what
+A Python project is `app.toml`, `screen.toml`, `app.py`, a `README.md` and `licenses/` (the notices of what
 every Python App's module holds). `app.py`'s top level runs once when the App starts, and
 `tick()` runs every `tick_ms`:
 
@@ -166,7 +168,7 @@ def tick():
 ```
 
 The `tower` module is the host API in Python, and a refused call raises an exception rather
-than returning a number. A Python App runs on routers with edge-runtime 1.1~beta.2 or newer.
+than returning a number. A Python App runs on routers with edge-runtime 1.1 or newer.
 Its module is about 200 KiB, because it carries the interpreter. [Python Apps](python.md)
 covers the module, what happens to an exception, and how memory works.
 
@@ -178,5 +180,12 @@ covers the module, what happens to an exception, and how memory works.
   `tower-app run`, map the use to a tag in your [grants file](testing.md#api-2-mapping-your-uses).
 - Feed your App the values you expect in the field with a
   [tags file](testing.md).
-- Look at the [samples](samples.md): two in C, and one of them again in Python.
-- When it works, [pack it](packing.md).
+- Look at the [samples](samples.md): four Apps, one of them in Python, and one that connects to
+  the internet.
+- Send a value to the customer's dashboards with [`[[publish]]`](manifest.md#publish) (api 3):
+  `tag_publish` values stay on the router.
+- When it works, choose [how to ship it](shipping.md).
+- To try it on a customer's router before any review, send a
+  [dev build](ci.md#dev-builds). Three things must be in place first: Hillcrest adds that
+  customer to your partner account, and the customer's administrator turns on *Early access*
+  and *Partner dev builds* on the router in Tower. Then a person at the customer installs it.

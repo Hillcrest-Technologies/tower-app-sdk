@@ -19,15 +19,23 @@ says what happens when your App reaches one.
 | Fresh reads | 2 in flight, 8 asked per tick, and one use read at most every 500 ms with one read in flight | `read_now` returns `TOWER_E_FULL`, or `TOWER_E_TOO_SOON` for the same use |
 | An ask's answer | 10 seconds | `app_on_reply` hears `TOWER_E_NO_ANSWER` |
 | Stored values | 16 keys of up to 31 characters (letters, digits, `.`, `_`, `-`); 4 `store_set` per tick; a key's value changed at most once a minute (the same value again is free) | `TOWER_E_FULL`; `TOWER_E_TOO_SOON` for a change within a minute of that key's last; `TOWER_E_BAD_ARG` for a key it refuses |
-| `reads` patterns | 16 | the manifest is refused |
+| Manifest tables | `[[equipment]]` 8, `[[uses]]` 32, `[[config]]` 32, `[[network]]` 16, `[[publish]]` 32 ([app.toml](manifest.md#equipment-uses-and-config)); api 1 (deprecated): `reads` 16 patterns, `[config]` 32 keys, `[[writes]]` 16 | the manifest is refused |
 | Values sent to the platform (`[[publish]]`) | 32 keys; each at most as often as its `every`, or on a change at most once a second | `publish` returns `TOWER_E_TOO_SOON` and the value is dropped and counted |
+| Values waiting while the router is offline | its readings and published values together: up to 64 MB on the router's storage where it has room; otherwise 4096 values or 1 MB in memory, of which up to 512 kB also survives a restart | the oldest are dropped first |
 | Tag name | 200 characters | `TOWER_E_BAD_ARG` |
 | Module size | 4 MiB | the module is refused at load (`tower-app build` refuses it first) |
 | Manifest | 16384 bytes | the manifest is refused |
 
 !!! info "Changed in SDK 0.3.0"
     The rows for asks, fresh reads, an ask's answer and stored values came with `tower-app`
-    0.3.0 and edge-runtime 1.1~beta.8 ([Changelog](changelog.md#030-2026-12-17)).
+    0.3.0 and edge-runtime 1.1 ([Changelog](changelog.md#030-2026-12-17)).
+
+## When a tick runs late
+
+`app_tick` is called every `tick_ms` on the router's own clock. A tick that takes longer than
+`tick_ms` is followed by the next one at once: the ticks it missed are skipped, never run
+later to catch up. The App's values and replies are still delivered in between. A call that
+runs past about `tick_ms` + 2 seconds ends the App (below).
 
 ## When an App is ended
 

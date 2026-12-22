@@ -1,55 +1,9 @@
 # Samples
 
-The SDK carries four complete Apps in `examples/`: three in C, and the second of them again
-in Python. Each is short enough to read in a few minutes, and each shows the habits a field
-App needs.
-
-## pump-guard
-
-`examples/pump_guard.c` watches one pump's frequency and raises an alarm when it runs above a
-limit. It is the smallest App that reads a field value, takes a setting and publishes a
-result.
-
-```toml
-name = "pump-guard"
-version = "1.0.0"
-api = 1
-memory_pages = 2
-tick_ms = 1000
-reads = ["pump1.>"]
-
-[config]
-limit = 55.0
-```
-
-It publishes `app.pump-guard.alarm` (1 above the limit, 0 below) and `app.pump-guard.margin`
-(the limit minus the frequency, in Hz).
-
-What to notice:
-
-- **Two ways to get a value.** `app_init` subscribes to `pump1.freq`, so `app_on_tag` judges
-  every new reading the moment it arrives. `app_tick` also reads it with `tag_get` every
-  tick, so the alarm is refreshed even when the frequency doesn't change.
-- **No reading is not "fine".** When the frequency's quality isn't good, or it is null
-  (`NaN` in C), or it isn't a number at all (`TOWER_E_NOT_NUMBER`), the App publishes the
-  alarm with quality **bad**. It never publishes 0, which would read as "not above the limit".
-- **A setting with a default.** `config_get("limit", ...)` replaces the built-in 55.0 only
-  when the value parses as a number.
-
-Try it with a tags file:
-
-```
-pump1.freq
-50
-60
-n/a
-```
-
-```
---- pump-guard published (each value in order, repeats folded):
-  app.pump-guard.alarm   0, 1, 0 (bad)
-  app.pump-guard.margin  5, -5
-```
+The SDK carries four complete Apps in `examples/`: tank-alarm (C, api 2), tank-alarm-py (the
+same App in Python), level-post (C, api 3, connects to the internet) and pump-guard, the
+first sample, which is still on the deprecated api 1. Each is short enough to read in a few
+minutes, and each shows the habits a field App needs.
 
 ## tank-alarm
 
@@ -117,6 +71,10 @@ What to notice:
 
 - **No mapping is no reading.** On a router, Tower maps `level` to the tank sensor's tag.
   Until a router has that mapping, `level` reads as missing and both alarms go out bad.
+- **The alarms stay on the router.** `app.tank-alarm.high` and `.low` are tags on the router;
+  they reach no dashboard and notify nobody. To get an alarm to a person,
+  list it in [`[[publish]]`](manifest.md#publish) (api 3) and set an alarm rule on the
+  platform's dashboard: Tower does not set one up.
 
 Run it from its directory. `run/grants.conf` maps `level` the way Tower would on a router
 ([mapping your uses](testing.md#grants-and-mappings)), to the tag `tank1.level` that the
@@ -161,7 +119,7 @@ does.
 ## level-post { #level-post }
 
 !!! info "Since SDK 0.3.2"
-    level-post came with SDK 0.3.2 and runs on edge-runtime 1.2~beta.5 or newer.
+    level-post came with SDK 0.3.2 and runs on edge-runtime 1.2.0 or newer.
 
 `examples/level-post/` is a complete project on api 3. Every `every` (60 seconds unless an
 administrator sets another) it reads a tank's level and sends it as JSON in an HTTPS POST to
@@ -204,4 +162,53 @@ Try it with your own endpoint in `run/grants.conf` (its README shows the file):
   10.208s  publish  app.level-post.status = 200
 --- level-post's network (this run):
   endpoint: sent 792 bytes, received 10351, 2 connections opened, 0 failed, 0 refused
+```
+
+## pump-guard (api 1, deprecated) { #pump-guard }
+
+`examples/pump_guard.c` is the SDK's first sample, kept on the deprecated
+[api 1](manifest.md#api-1-deprecated): it names a tag (`pump1.freq`) and a flat `[config]`
+directly, where a new App declares a [`[[uses]]`](named-io.md) name and a typed
+[`[[config]]`](settings.md) setting as tank-alarm does. Read it for the habits, not the
+manifest. It watches one pump's frequency and raises an alarm when it runs above a limit.
+
+```toml
+name = "pump-guard"
+version = "1.0.0"
+api = 1
+memory_pages = 2
+tick_ms = 1000
+reads = ["pump1.>"]
+
+[config]
+limit = 55.0
+```
+
+It publishes `app.pump-guard.alarm` (1 above the limit, 0 below) and `app.pump-guard.margin`
+(the limit minus the frequency, in Hz).
+
+What to notice:
+
+- **Two ways to get a value.** `app_init` subscribes to `pump1.freq`, so `app_on_tag` judges
+  every new reading the moment it arrives. `app_tick` also reads it with `tag_get` every
+  tick, so the alarm is refreshed even when the frequency doesn't change.
+- **No reading is not "fine".** When the frequency's quality isn't good, or it is null
+  (`NaN` in C), or it isn't a number at all (`TOWER_E_NOT_NUMBER`), the App publishes the
+  alarm with quality **bad**. It never publishes 0, which would read as "not above the limit".
+- **A setting with a default.** `config_get("limit", ...)` replaces the built-in 55.0 only
+  when the value parses as a number.
+
+Try it with a tags file:
+
+```
+pump1.freq
+50
+60
+n/a
+```
+
+```
+--- pump-guard published (each value in order, repeats folded):
+  app.pump-guard.alarm   0, 1, 0 (bad)
+  app.pump-guard.margin  5, -5
 ```

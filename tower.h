@@ -3,9 +3,11 @@
  *
  * An App is a WebAssembly module that runs under edge-runtime on every
  * Tower device family, on WAMR's classic interpreter. It
- * reads and publishes TAGS - the runtime's named values - and never opens a
- * port, a file or a socket: these functions are everything it can do, and
- * the host checks every call against the App's app.toml.
+ * reads and publishes TAGS - the runtime's named values. It opens no file
+ * and no port; at app.toml api 3 the router opens the connections its
+ * [[network]] tables list, for it. These functions are everything it can
+ * do, and the host checks every call against the App's app.toml. Host API
+ * version 1 is the same for every app.toml api (1, 2 and 3).
  *
  * BUILD with wasi-sdk's clang and no libc (agent-c/apps-sdk/build.sh does
  * this for the samples):
@@ -32,23 +34,29 @@
  *       tag_subscribe (name_len is its full length, which is more than the
  *       buffer when it was cut); q is its quality.
  *   void app_on_config(void)                  optional (edge-runtime
- *       1.2~beta.1 or newer; an older one never calls it, and the App
+ *       1.2.0 or newer; an older one never calls it, and the App
  *       loads there too): Tower changed this App's settings on this
  *       router, and config_get now hands over the new values. Called once
  *       per change, between the App's other calls and never inside one.
  *       An App that does not export it is restarted onto its new settings
  *       instead, and every App is restarted when what changed is not only
  *       its settings - its uses, their ranges, its equipment.
+ *   void app_on_reply(int ask, int status, double v)   needed with
+ *       read_now or write_req: the answer to an ask (see read_now).
+ *   void app_on_net(int handle, int event, int why)    needed with the
+ *       net_ calls: what happened to a connection (see net_connect).
  *
- * NAMES. At app.toml api 2 an App names what it reads and writes by its
+ * NAMES. At app.toml api 2 and 3 an App names what it reads and writes by its
  * [[uses]] names - "level", "speed_set" - never by a tag: the router maps
  * each use to a tag or a register of its own equipment, from what Tower
  * approved for it, and a use it maps to nothing reads as TOWER_E_NONE.
  * At api 1 (deprecated) a name is the runtime's tag name without "tag.",
  * "pump1.freq", and an App reads only what its app.toml reads patterns
  * match. Either way an App publishes only under app.<its name>. - so App
- * "pump-guard" publishes "app.pump-guard.alarm". Every refusal is a
- * negative number below.
+ * "tank-alarm" publishes "app.tank-alarm.high". Those tags stay on the
+ * router: to send a value to the customer's dashboards, list it in
+ * [[publish]] (api 3) and call publish. Every refusal is a negative number
+ * below.
  *
  * YOUR OWN PUBLISHES. tag_get on a name the App may publish answers the
  * value it last published - it need not be in reads. app_on_tag is never
@@ -78,13 +86,13 @@
 #define TOWER_BAD    2
 
 /* Refusals (agent-c/src/runtime/apps.h APP_E_*, the same numbers). */
-#define TOWER_E_NONE        (-1)   /* no value yet, no such config key */
-#define TOWER_E_REFUSED     (-2)   /* outside reads, or outside app.<name>. */
+#define TOWER_E_NONE        (-1)   /* no value yet, a use mapped to nothing, no such config key */
+#define TOWER_E_REFUSED     (-2)   /* not a declared use (api 1: outside reads), or outside app.<name>. */
 #define TOWER_E_NOT_NUMBER  (-3)   /* the tag holds a string */
 #define TOWER_E_FULL        (-4)   /* a host limit was reached */
 #define TOWER_E_BAD_ARG     (-5)   /* not a tag name, or a bad buffer */
 #define TOWER_E_RANGE       (-6)   /* a write outside its allowed range */
-#define TOWER_E_TOO_SOON    (-7)   /* a write inside its min_interval_ms */
+#define TOWER_E_TOO_SOON    (-7)   /* a write inside its min_interval_ms, or a read, store or publish too soon */
 #define TOWER_E_FAILED      (-8)   /* app_on_reply: the module said no */
 #define TOWER_E_NO_ANSWER   (-9)   /* app_on_reply: no answer in 10 s */
 #define TOWER_E_CLOSED      (-10)  /* api 3: the connection has ended */
@@ -100,15 +108,17 @@
 #define TOWER_EXPORT(name) __attribute__((export_name(#name)))
 
 /* The last value of a tag: its quality, with *out set (NaN for a null), or
- * a TOWER_E_*. At api 2, name is a [[uses]] name: TOWER_E_NONE when this
+ * a TOWER_E_*. At api 2 and 3, name is a [[uses]] name: TOWER_E_NONE when this
  * router maps it to nothing, TOWER_E_REFUSED for a raw tag or a name the
- * manifest does not declare. */
+ * manifest does not declare. A use's value is TOWER_GOOD or TOWER_BAD,
+ * never TOWER_STALE, and carries no time: note now_ms when app_on_tag
+ * hands you a new one, or ask read_now. */
 TOWER_IMPORT(tag_get)
 int tag_get(const char *name, int len, double *out);
 
 /* Call app_on_tag for every new value of a tag, or of every tag a pattern
  * ("pump1.>", "*.freq") matches, with its name written into namebuf. A
- * handle >= 0, or a TOWER_E_*. At most 32 subscriptions. At api 2, pattern
+ * handle >= 0, or a TOWER_E_*. At most 32 subscriptions. At api 2 and 3, pattern
  * is a [[uses]] name and app_on_tag is handed that NAME, never the tag; a
  * use this router maps to nothing gives a handle that never fires. */
 TOWER_IMPORT(tag_subscribe)
@@ -124,12 +134,14 @@ int tag_publish(const char *name, int len, double v, int quality);
 TOWER_IMPORT(log)
 void tower_log(int level, const char *text, int len);
 
-/* Milliseconds on a clock that never steps (not the wall clock). */
+/* Milliseconds on a clock that never steps: it counts from the router's
+ * start, and setting the router's date or time does not move it. Use it to
+ * time things, never as a date. */
 TOWER_IMPORT(now_ms)
 long long now_ms(void);
 
 /* The [config] value of key, as text, into buf: its length (more than cap
- * when cut, and then not NUL-terminated), or TOWER_E_NONE. At api 2 it is
+ * when cut, and then not NUL-terminated), or TOWER_E_NONE. At api 2 and 3 it is
  * the value Tower set for this router or fleet, else the [[config]]
  * default: a number as written, true or false, the text, or a duration in
  * whole milliseconds. A change Tower delivers reaches a running App: in
@@ -137,7 +149,7 @@ long long now_ms(void);
 TOWER_IMPORT(config_get)
 int config_get(const char *key, int len, char *buf, int cap);
 
-/* api 1 (deprecated; at api 2 use tower_write_use below): write `value`
+/* api 1 (deprecated; at api 2 and 3 use tower_write_use below): write `value`
  * to `reg`, a register of the equipment Tower bound `role` to on this
  * router. The App's app.toml must list it under [[writes]],
  * with any min, max and min_interval_ms, and the router's grant must give
@@ -175,14 +187,14 @@ static inline int tower_strlen(const char *s)
  * range or this router's narrower one), TOWER_E_TOO_SOON (inside its
  * min_interval_ms), TOWER_E_REFUSED (a read use, a name the manifest does
  * not declare, or a use this router maps to nothing) or TOWER_E_BAD_ARG
- * (api 1's role and register, at api 2). The write log holds them as
+ * (api 1's role and register, at api 2 and 3). The write log holds them as
  * above: every write within the tick's 16, and the first one past them. */
 static inline int tower_write_use(const char *use, double value)
 {
     return tower_write(use, tower_strlen(use), (const char *)0, 0, value);
 }
 
-/* --- asks and the store (api 2; edge-runtime 1.1~beta.8 or newer) ------
+/* --- asks and the store (api 2 and 3; edge-runtime 1.1 or newer) ------
  *
  * An App that imports any of the four below runs only on a router whose
  * edge-runtime has them, and Tower installs it only there. An App that
@@ -254,7 +266,7 @@ static inline int tower_store_set(const char *key, double value)
     return tower_store_set_n(key, tower_strlen(key), value);
 }
 
-/* --- the network (api 3; edge-runtime 1.2~beta.5 or newer) ------------
+/* --- the network (api 3; edge-runtime 1.2.0 or newer) -----------------
  *
  * An App connects out to the places its app.toml's [[network]] tables
  * list, by the table's NAME - never by an address - and only while Tower
@@ -334,7 +346,7 @@ static inline int tower_net_connect(const char *name)
                                0);
 }
 
-/* --- publish to the platform (api 3; edge-runtime 1.2~beta.6 or newer) ---
+/* --- publish to the platform (api 3; edge-runtime 1.2.0 or newer) --------
  *
  * An App sends a value to the customer's dashboards by its app.toml's
  * [[publish]] key - no [[network]] table, no TLS and no retries of its

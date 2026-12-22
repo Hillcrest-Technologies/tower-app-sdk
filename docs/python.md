@@ -1,7 +1,7 @@
 # Python Apps
 
 !!! info "Since SDK 0.2.0"
-    Python Apps came with `tower-app` 0.2.0 and need edge-runtime 1.1~beta.2 or newer on the
+    Python Apps came with `tower-app` 0.2.0 and need edge-runtime 1.1 or newer on the
     router ([Changelog](changelog.md#020-2026-12-12)).
 
 A Python App is one file, `app.py`, run by the MicroPython 1.26.1 interpreter that the SDK
@@ -24,8 +24,11 @@ tower-app run --ticks 5
   so an App without it stops when it starts and says why in the log.
 - **`init()`**, if you define one, runs after the top level. You don't need it: the top level
   already does the same job.
-- **The `tower` module is the whole host API.** There is no file, no socket and no clock
-  other than `tower.now_ms()`, just as in C.
+- **The `tower` module is the host API in Python, with three things missing.** A Python App
+  has no `tag_subscribe` (read with `tower.tag_get` each tick), no asks and no store (below),
+  and no `on_config`: from edge-runtime 1.2.0 a settings change restarts a Python App, and
+  its top level runs again with the new values; before it, a change reaches the App only as
+  [When a change reaches your App](settings.md#when-a-change-reaches-your-app) says. There is no file and no clock other than `tower.now_ms()`, as in C.
 
 `tower-app build` compiles `app.py` to bytecode with `mpy-cross` (a syntax error stops the
 build, naming the line) and links the result with the interpreter. The router never compiles
@@ -36,23 +39,23 @@ Python: the compiler is not inside the App.
 | Function | Returns | What it does |
 |---|---|---|
 | `tower.log(text, level=tower.INFO)` | `None` | Writes one line to the App's log. The levels are `tower.DEBUG`, `INFO`, `WARN` and `ERROR`. |
-| `tower.tag_get(name)` | `float` or `None` | The value a `[[uses]]` name reads. Returns `None` when there is no value, it is a null, or its quality is `BAD`. |
+| `tower.tag_get(name)` | `float` or `None` | The value a `[[uses]]` name reads. Returns `None` when there is no value, it is a null, or its quality is `BAD`; a `STALE` value is returned like a good one, so use `tag_read` when that matters. |
 | `tower.tag_read(name)` | `(value, quality)` or `None` | The value and its quality, so you can tell a `STALE` reading from a `GOOD` one. The value is `None` for a null. Returns `None` when the router has no value for the name. |
 | `tower.tag_publish(name, value, quality=tower.GOOD)` | `None` | Publishes a value. If the value is `None`, it publishes a null. |
-| `tower.config_get(key)` | `str` or `None` | A `[[config]]` setting as Tower sent it, or `None` when it has none. A duration arrives as whole milliseconds. |
+| `tower.config_get(key)` | `str` or `None` | A `[[config]]` setting: the value Tower set, else your `default`. `None` only for a key `app.toml` does not declare. A duration arrives as whole milliseconds; read a number with `float()`. |
 | `tower.write_use(use, value)` | `True` or `False` | Writes to a write `[[uses]]` name. Returns `True` when the write was sent and `False` when it came too soon after the last one (the use's `min_interval_ms`). Any other refusal raises an exception. |
 | `tower.now_ms()` | `int` | The router's clock in milliseconds. |
 
 The qualities are `tower.GOOD`, `tower.STALE` and `tower.BAD`, with the same numbers as
 `tower.h`.
 
-A Python App cannot ask yet: the fresh reads, a write's answer and the store (`read_now`,
+A Python App cannot ask: the fresh reads, a write's answer and the store (`read_now`,
 `write_req`, `store_get`, `store_set` in the [host API](host-api.md)) are for C and Rust Apps.
 
-A Python App whose `app.toml` lists `[[publish]]` also has `tower.publish(key, value)`: `True`
+A Python App whose `app.toml` (at `api = 3`) lists `[[publish]]` also has `tower.publish(key, value)`: `True`
 when the value went (or a key with no `every` was given the value it last sent), `False` when
-it came too soon and was dropped. A key app.toml does not list, or a value that is not a
-number, raises `ValueError` ([app.toml](manifest.md#publish)). One that lists none has no
+it came too soon and was dropped. A key app.toml does not list, NaN or an infinity raises
+`ValueError`, and a value that is not a number `TypeError` ([app.toml](manifest.md#publish)). One that lists none has no
 `tower.publish`.
 
 A Python App whose `app.toml` lists `[[network]]` also has `tower.net_connect`, `net_send`,
@@ -133,13 +136,13 @@ in Python on a computer. A constant that does not fit stops the App at start.
 
 A Python App's module is about 200 KiB, most of it the interpreter, against a few KiB for a
 C App. Every Python App carries its own copy. It runs on every router family Tower manages
-that has **edge-runtime 1.1~beta.2 or newer**. MicroPython uses WebAssembly's exception
+that has **edge-runtime 1.1 or newer**. MicroPython uses WebAssembly's exception
 handling, and older runtimes cannot load a module that uses it. `tower-app build` and `check`
 tell you so, and Tower holds the App back from a router with an older runtime.
 
 A Python App's bundle carries the licenses of what its module holds: `licenses/micropython.txt`,
 `licenses/wasi-libc.txt` and `licenses/musl.txt`, beside the SDK's own `LICENSE` and `NOTICE`.
-`tower-app new` writes them, and `pack` includes them.
+`tower-app new` writes them, and `pack` includes them, as `submit --no-source` does.
 
 ## Building without the SDK image
 

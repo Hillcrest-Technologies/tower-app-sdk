@@ -8,7 +8,7 @@
 //!                 [--no-build] [--docker] [--writes take|ignore|refuse]
 //!                 [--network on|dev|off]
 //!   tower-app submit [DIR] [--tower URL] [--no-source]
-//!   tower-app preview                    (a later SDK release)
+//!   tower-app preview [DIR]
 //!
 //! WHY ONE BINARY THAT CARRIES THE SDK. The command line embeds tower.h, the
 //! tower-app crate and the starters (include_str! of the files beside it in
@@ -22,8 +22,10 @@
 mod docker;
 mod manifest;
 mod module;
+mod preview;
 mod project;
 mod run;
+mod screen;
 mod submit;
 
 use std::path::PathBuf;
@@ -48,7 +50,8 @@ tower-app - make, build, check and pack a Tower App
                        rust or --lang python)
   tower-app build [DIR]  the App's app.wasm, into DIR/build/
   tower-app check [DIR]  app.toml with the router's own parser, and
-                         build/app.wasm when it is there
+                         screen.toml (what Tower draws for the App) and
+                         build/app.wasm when they are there
   tower-app pack  [DIR]  build, then DIR/dist/<name>-<version>.tar.gz: the
                          source, its lock file, app.toml, app.wasm and
                          SHA256SUMS - what you submit to Tower
@@ -71,7 +74,10 @@ tower-app - make, build, check and pack a Tower App
                          sends app.toml and app.wasm alone: Tower cannot
                          review the code, so only your own customers can
                          install it, never from the catalog
-  tower-app preview      coming in a later SDK release
+  tower-app preview [DIR]
+                         the App's screens in Tower, as text: its values,
+                         sentences, settings, buttons and the tags you
+                         suggest, from app.toml and screen.toml
 
 Exit codes: 0 done, 1 refused, 2 could not.";
 
@@ -91,7 +97,7 @@ fn main() -> ExitCode {
         Some("check") => dir_arg(&args[1..]).and_then(|d| project::check(&d)),
         Some("pack") => dir_arg(&args[1..]).and_then(|d| project::pack(&d)),
         Some("run") => cmd_run(&args[1..]),
-        Some("preview") => later("preview", "shows the App's settings form as Tower will draw it"),
+        Some("preview") => dir_arg(&args[1..]).and_then(|d| project::preview(&d)),
         Some("submit") => cmd_submit(&args[1..]),
         Some(other) => Err(could_not(format!("tower-app has no command {} (tower-app --help)", other))),
     };
@@ -102,15 +108,6 @@ fn main() -> ExitCode {
             ExitCode::from(code)
         }
     }
-}
-
-fn later(cmd: &str, what: &str) -> Result<(), Fail> {
-    Err(could_not(format!(
-        "{} is coming in a later SDK release: it {}. This is SDK {}.",
-        cmd,
-        what,
-        env!("CARGO_PKG_VERSION")
-    )))
 }
 
 /// The project's directory, ABSOLUTE: cargo runs inside it, so a relative

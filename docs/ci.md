@@ -57,7 +57,7 @@ Pass these under `with:`.
 | `test` | none | Your own tests, as a shell command run in the App's directory, for example `cargo test`. |
 | `run` | `true` | Run the App with `tower-app run`. Set it to `false` to skip the run. |
 | `run-args` | none | Arguments for `tower-app run`, for example `--hold 2 --writes ignore`. |
-| `tower-url` | none | Tower's address, `https://...`. Needed on a release tag. |
+| `tower-url` | none | Tower's address, `https://...`. Needed on a release tag, and on every push to the default branch with `dev-builds` on. |
 | `image` | the SDK image | Another image to build in. |
 | `dev-builds` | `false` | On a push to the default branch, also send a [dev build](#dev-builds) to Tower. |
 
@@ -73,7 +73,8 @@ Without a tags file, `--tags` or `--ticks`, CI runs the App for 30 ticks.
 | `TOWER_URL` | variable | Tower's address, for example `https://tower.example.com`. |
 
 Set them under the repository's **Settings > Secrets and variables > Actions**, or once for
-every repository in your organisation. The key is needed only on a release tag. It reaches
+every repository in your organisation. The key is needed on a release tag, and on every push
+to the default branch with `dev-builds` on. It reaches
 `tower-app submit` as `TOWER_APP_KEY` in that one step, and `submit` gives it to `curl` on its
 standard input, never on a command line. GitHub hides it in the log.
 
@@ -109,8 +110,14 @@ What Tower does with it:
 - Once the checks pass there is no review. My Apps says *Dev build*, and how many test routers
   may install it and how many have.
 - Only your customers' routers can install it, and only those whose administrator turned on
-  *Early access* and *Partner dev builds* on the router's Settings tab. A person installs it
-  from the router's Apps tab: Tower never installs or updates a dev build by itself. Every page
+  *Early access* and *Partner dev builds* on the router's Settings tab - a person with the
+  ability *Test partner Apps on this router*, on at most 5 routers per customer unless
+  Hillcrest sets another number. A person at the customer installs it from the router's Apps
+  tab; you cannot install it yourself, and Tower never installs or updates a dev build by
+  itself.
+- What the App logs is on that router's Logs tab in Tower, as *Edge runtime - Apps log*, each
+  line marked with your App's name. That page is the customer's: ask them to send you what it
+  says. Every page
   shows it as *Dev build, not reviewed*.
 - An older dev build of the same App reads *Replaced* on My Apps.
 

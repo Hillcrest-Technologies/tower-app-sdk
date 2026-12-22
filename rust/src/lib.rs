@@ -26,7 +26,7 @@
 //! [[config]] default.
 //!
 //! An App exports `app_init` and `app_tick` (and optionally `app_on_tag`,
-//! and from edge-runtime 1.2~beta.1 `app_on_config()`, called when Tower
+//! and from edge-runtime 1.2.0 `app_on_config()`, called when Tower
 //! changed its settings and `config_get` hands over the new values, and
 //! at api 3 `app_on_net(handle: i32, event: i32, why: i32)` for its
 //! connections - [`NetEvent::from_raw`] and [`NetReason::from_raw`] read
@@ -74,7 +74,7 @@ impl Quality {
 /// A refusal (tower.h TOWER_E_*, the same numbers as apps.h APP_E_*).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// -1: no value yet, no such config key.
+    /// -1: no value yet, a use mapped to nothing, no such config key.
     None,
     /// -2: outside reads, or outside app.<name>.
     Refused,
@@ -166,12 +166,12 @@ pub mod sys {
         pub fn config_get(key: *const u8, len: i32, buf: *mut u8, cap: i32) -> i32;
         #[link_name = "write"]
         pub fn tower_write(role: *const u8, rlen: i32, reg: *const u8, reglen: i32, value: f64) -> i32;
-        // The asks and the store (tower.h; edge-runtime 1.1~beta.8 on).
+        // The asks and the store (tower.h; edge-runtime 1.1 on).
         pub fn read_now(use_: *const u8, len: i32) -> i32;
         pub fn write_req(use_: *const u8, len: i32, value: f64) -> i32;
         pub fn store_get(key: *const u8, len: i32, out: *mut f64) -> i32;
         pub fn store_set(key: *const u8, len: i32, value: f64) -> i32;
-        // The network (tower.h; api 3, edge-runtime 1.2~beta.5 on).
+        // The network (tower.h; api 3, edge-runtime 1.2.0 on).
         pub fn net_connect(name: *const u8, nlen: i32, host: *const u8, hlen: i32, port: i32) -> i32;
         pub fn net_send(handle: i32, buf: *const u8, len: i32) -> i32;
         pub fn net_recv(handle: i32, buf: *mut u8, cap: i32) -> i32;
@@ -259,7 +259,7 @@ pub fn now_ms() -> i64 {
     unsafe { sys::now_ms() }
 }
 
-/// api 1 (deprecated; use [`write_use`] at api 2): write `value` to
+/// api 1 (deprecated; use [`write_use`] at api 2 and 3): write `value` to
 /// `register` of the equipment the router bound `role` to. Ok means the
 /// write was SENT; the Modbus module's answer is logged on
 /// rt.apps.<name>.write (tower.h `write`).
@@ -279,7 +279,7 @@ pub fn write(role: &str, register: &str, value: f64) -> Result<(), Error> {
 /// register empty). Ok means SENT. Err is Error::Range (outside the use's
 /// range or this router's), Error::TooSoon (inside min_interval_ms),
 /// Error::Refused (a read use, an undeclared name, or a use this router
-/// maps to nothing) or Error::BadArg (api 1's form at api 2).
+/// maps to nothing) or Error::BadArg (api 1's form at api 2 and 3).
 pub fn write_use(name: &str, value: f64) -> Result<(), Error> {
     let r = unsafe { sys::tower_write(name.as_ptr(), len_of(name), core::ptr::null(), 0, value) };
     if r < 0 {
@@ -294,7 +294,7 @@ pub fn write_use(name: &str, value: f64) -> Result<(), Error> {
 pub type Ask = i32;
 
 /// A fresh read of the `[[uses]]` name `name`, made by the Modbus module
-/// between its polls (tower.h `read_now`; edge-runtime 1.1~beta.8 on). The
+/// between its polls (tower.h `read_now`; edge-runtime 1.1 on). The
 /// App must export `app_on_reply(ask: i32, status: i32, v: f64)`, which the
 /// host calls once with the answer: status 0 and the value read,
 /// [`Error::Failed`] or [`Error::NoAnswer`] as raw numbers.
@@ -344,7 +344,7 @@ pub fn store_set(key: &str, value: f64) -> Result<(), Error> {
 }
 
 /// Send a value to the platform as one of app.toml's `[[publish]]` keys
-/// (api 3, edge-runtime 1.2~beta.6 or newer; tower.h `tower_publish`).
+/// (api 3, edge-runtime 1.2.0 or newer; tower.h `tower_publish`).
 /// `Ok(())` when it went, or when a key with no `every` is given the value
 /// it last sent; [`Error::TooSoon`] when it came inside the key's `every`
 /// (or within a second of its last change) and was dropped - publish
@@ -482,7 +482,7 @@ impl NetReason {
 pub type Conn = i32;
 
 /// Start a connection to the `[[network]]` table `name`, at its own host
-/// and port (tower.h `net_connect`; api 3, edge-runtime 1.2~beta.5 on). The
+/// and port (tower.h `net_connect`; api 3, edge-runtime 1.2.0 on). The
 /// handle comes back at once; whether it opens comes to the App's
 /// `app_on_net`, which it must export. [`Error::Full`] is 8 open.
 pub fn net_connect(name: &str) -> Result<Conn, Error> {

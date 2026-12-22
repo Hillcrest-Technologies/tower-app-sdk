@@ -9,9 +9,11 @@ Host API version **1**: 16 functions, 37 constants, 14 helpers, all from `tower.
 tower.h - writing a Tower App in C, host API version 1.
 
 An App is a WebAssembly module that runs under the Tower runtime on every router family Tower manages, on a WebAssembly interpreter. It
-reads and publishes TAGS - the runtime's named values - and never opens a
-port, a file or a socket: these functions are everything it can do, and
-the host checks every call against the App's app.toml.
+reads and publishes TAGS - the runtime's named values. It opens no file
+and no port; at app.toml api 3 the router opens the connections its
+\[\[network\]\] tables list, for it. These functions are everything it can
+do, and the host checks every call against the App's app.toml. Host API
+version 1 is the same for every app.toml api (1, 2 and 3).
 
 BUILD with wasi-sdk's clang and no libc:
 
@@ -40,24 +42,30 @@ void app_on_tag(int handle, int name_len, double v, int q)   optional:
     tag_subscribe (name_len is its full length, which is more than the
     buffer when it was cut); q is its quality.
 void app_on_config(void)                  optional (the Tower runtime
-    1.2~beta.1 or newer; an older one never calls it, and the App
+    1.2.0 or newer; an older one never calls it, and the App
     loads there too): Tower changed this App's settings on this
     router, and config_get now hands over the new values. Called once
     per change, between the App's other calls and never inside one.
     An App that does not export it is restarted onto its new settings
     instead, and every App is restarted when what changed is not only
     its settings - its uses, their ranges, its equipment.
+void app_on_reply(int ask, int status, double v)   needed with
+    read_now or write_req: the answer to an ask (see read_now).
+void app_on_net(int handle, int event, int why)    needed with the
+    net_ calls: what happened to a connection (see net_connect).
 ```
 
-**NAMES.** At app.toml api 2 an App names what it reads and writes by its
+**NAMES.** At app.toml api 2 and 3 an App names what it reads and writes by its
 \[\[uses\]\] names - "level", "speed\_set" - never by a tag: the router maps
 each use to a tag or a register of its own equipment, from what Tower
 approved for it, and a use it maps to nothing reads as TOWER\_E\_NONE.
 At api 1 (deprecated) a name is the runtime's tag name without "tag.",
 "pump1.freq", and an App reads only what its app.toml reads patterns
 match. Either way an App publishes only under app.&lt;its name&gt;. - so App
-"pump-guard" publishes "app.pump-guard.alarm". Every refusal is a
-negative number below.
+"tank-alarm" publishes "app.tank-alarm.high". Those tags stay on the
+router: to send a value to the customer's dashboards, list it in
+\[\[publish\]\] (api 3) and call publish. Every refusal is a negative number
+below.
 
 **YOUR OWN PUBLISHES.** tag\_get on a name the App may publish answers the
 value it last published - it need not be in reads. app\_on\_tag is never
@@ -85,9 +93,11 @@ int tag_get(const char *name, int len, double *out);
 ```
 
 The last value of a tag: its quality, with \*out set (NaN for a null), or
-a TOWER\_E\_\*. At api 2, name is a \[\[uses\]\] name: TOWER\_E\_NONE when this
+a TOWER\_E\_\*. At api 2 and 3, name is a \[\[uses\]\] name: TOWER\_E\_NONE when this
 router maps it to nothing, TOWER\_E\_REFUSED for a raw tag or a name the
-manifest does not declare.
+manifest does not declare. A use's value is TOWER\_GOOD or TOWER\_BAD,
+never TOWER\_STALE, and carries no time: note now\_ms when app\_on\_tag
+hands you a new one, or ask read\_now.
 
 ### `tag_subscribe`
 
@@ -97,7 +107,7 @@ int tag_subscribe(const char *pattern, int len, char *namebuf, int cap);
 
 Call app\_on\_tag for every new value of a tag, or of every tag a pattern
 ("pump1.&gt;", "\*.freq") matches, with its name written into namebuf. A
-handle &gt;= 0, or a TOWER\_E\_\*. At most 32 subscriptions. At api 2, pattern
+handle &gt;= 0, or a TOWER\_E\_\*. At most 32 subscriptions. At api 2 and 3, pattern
 is a \[\[uses\]\] name and app\_on\_tag is handed that NAME, never the tag; a
 use this router maps to nothing gives a handle that never fires.
 
@@ -124,7 +134,9 @@ void tower_log(int level, const char *text, int len);
 long long now_ms(void);
 ```
 
-Milliseconds on a clock that never steps (not the wall clock).
+Milliseconds on a clock that never steps: it counts from the router's
+start, and setting the router's date or time does not move it. Use it to
+time things, never as a date.
 
 ### `config_get`
 
@@ -133,7 +145,7 @@ int config_get(const char *key, int len, char *buf, int cap);
 ```
 
 The \[config\] value of key, as text, into buf: its length (more than cap
-when cut, and then not NUL-terminated), or TOWER\_E\_NONE. At api 2 it is
+when cut, and then not NUL-terminated), or TOWER\_E\_NONE. At api 2 and 3 it is
 the value Tower set for this router or fleet, else the \[\[config\]\]
 default: a number as written, true or false, the text, or a duration in
 whole milliseconds. A change Tower delivers reaches a running App: in
@@ -146,7 +158,7 @@ int tower_write(const char *role, int rlen, const char *reg, int reglen,
                 double value);
 ```
 
-api 1 (deprecated; at api 2 use tower\_write\_use below): write `value`
+api 1 (deprecated; at api 2 and 3 use tower\_write\_use below): write `value`
 to `reg`, a register of the equipment Tower bound `role` to on this
 router. The App's app.toml must list it under \[\[writes\]\],
 with any min, max and min\_interval\_ms, and the router's grant must give
@@ -286,13 +298,13 @@ it every tick is fine: the router sends no more than the table allows.
 
 | Name | Value | Meaning |
 |---|---|---|
-| `TOWER_E_NONE` | -1 | no value yet, no such config key |
-| `TOWER_E_REFUSED` | -2 | outside reads, or outside app.&lt;name&gt;. |
+| `TOWER_E_NONE` | -1 | no value yet, a use mapped to nothing, no such config key |
+| `TOWER_E_REFUSED` | -2 | not a declared use (api 1: outside reads), or outside app.&lt;name&gt;. |
 | `TOWER_E_NOT_NUMBER` | -3 | the tag holds a string |
 | `TOWER_E_FULL` | -4 | a host limit was reached |
 | `TOWER_E_BAD_ARG` | -5 | not a tag name, or a bad buffer |
 | `TOWER_E_RANGE` | -6 | a write outside its allowed range |
-| `TOWER_E_TOO_SOON` | -7 | a write inside its min\_interval\_ms |
+| `TOWER_E_TOO_SOON` | -7 | a write inside its min\_interval\_ms, or a read, store or publish too soon |
 | `TOWER_E_FAILED` | -8 | app\_on\_reply: the module said no |
 | `TOWER_E_NO_ANSWER` | -9 | app\_on\_reply: no answer in 10 s |
 | `TOWER_E_CLOSED` | -10 | api 3: the connection has ended |
@@ -359,7 +371,7 @@ write was SENT, as above; a refusal is TOWER\_E\_RANGE (outside the use's
 range or this router's narrower one), TOWER\_E\_TOO\_SOON (inside its
 min\_interval\_ms), TOWER\_E\_REFUSED (a read use, a name the manifest does
 not declare, or a use this router maps to nothing) or TOWER\_E\_BAD\_ARG
-(api 1's role and register, at api 2). The write log holds them as
+(api 1's role and register, at api 2 and 3). The write log holds them as
 above: every write within the tick's 16, and the first one past them.
 
 ### `tower_read_now`

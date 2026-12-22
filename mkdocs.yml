@@ -57,6 +57,7 @@ nav:
       - app.toml reference: manifest.md
       - Equipment and named values: named-io.md
       - Settings: settings.md
+      - Your App's screens: screen.md
       - Settings from your software: settings-api.md
       - Network: network.md
       - Limits: limits.md

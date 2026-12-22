@@ -462,7 +462,7 @@ fn python_round_trip() {
     assert!(out.contains("imports tower.{"), "{}", out);
     let out = ok(&p, &["check"]);
     assert!(out.contains("build/app.wasm: 8 of 8 pages at start - the router takes it"), "{}", out);
-    assert!(out.contains("edge-runtime 1.1~beta.2 or newer"), "{}", out);
+    assert!(out.contains("edge-runtime 1.1 or newer"), "{}", out);
     ok(&p, &["pack"]);
     let tgz = p.join("dist/trip-py-0.1.0.tar.gz");
     bundle_is_whole(
@@ -521,7 +521,7 @@ fn only_a_python_app_that_lists_network_imports_the_network_calls() {
     .unwrap();
     let out = ok(&p, &["build"]);
     assert!(out.contains("net_connect") && out.contains("net_close"), "{}", out);
-    assert!(out.contains("imports the network calls") && out.contains("edge-runtime 1.2~beta.5 or newer"), "{}", out);
+    assert!(out.contains("imports the network calls") && out.contains("edge-runtime 1.2.0 or newer"), "{}", out);
     let out = ok(&p, &["check"]);
     assert!(out.contains("1 network, 0 publish - the router takes it") && out.contains("imports the network calls"), "{}", out);
 }
@@ -544,7 +544,7 @@ fn only_a_python_app_that_lists_publish_imports_publish() {
     fs::write(p.join("app.toml"), toml).unwrap();
     fs::write(p.join("app.py"), "import tower\n\nn = 0\n\ndef tick():\n    global n\n    n += 1\n    tower.publish(\"level\", n)\n").unwrap();
     let out = ok(&p, &["build"]);
-    assert!(out.contains("publish") && out.contains("imports publish") && out.contains("edge-runtime 1.2~beta.6 or newer"), "{}", out);
+    assert!(out.contains("publish") && out.contains("imports publish") && out.contains("edge-runtime 1.2.0 or newer"), "{}", out);
     let out = ok(&p, &["check"]);
     assert!(out.contains("0 network, 1 publish - the router takes it") && out.contains("imports publish"), "{}", out);
 }
@@ -862,14 +862,6 @@ fn pack_refuses_a_name_that_is_not_utf8() {
 
 // --- the rest -----------------------------------------------------------------
 
-#[test]
-fn later_commands_say_so() {
-    let d = scratch("later");
-    let o = run(&d, &["preview"]);
-    assert_eq!(o.status.code(), Some(2), "{}", says(&o));
-    assert!(says(&o).contains("coming in a later SDK release"), "{}", says(&o));
-}
-
 fn submit(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> Output {
     let mut c = Command::new(BIN);
     c.current_dir(dir).arg("submit").args(args).env_remove("TOWER_APP_KEY").env_remove("TOWER_APP_URL");
@@ -969,7 +961,40 @@ fn submit_no_source_sends_the_module_and_manifest_alone() {
     let args = fs::read_to_string(d.join("args")).unwrap();
     assert!(args.contains("no_source=1"), "{}", args);
     let kept = p.join("dist/kept-0.1.0.tar.gz");
-    bundle_is_whole(&kept, "kept-0.1.0", &["app.toml", "app.wasm", "SHA256SUMS"]);
+    bundle_is_whole(&kept, "kept-0.1.0", &["app.toml", "app.wasm", "screen.toml", "SHA256SUMS"]);
     let names: Vec<String> = bundle(&kept).into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names.len(), 3, "the source went too: {:?}", names);
+    assert_eq!(names.len(), 4, "app.toml, app.wasm, screen.toml (words for Tower, not source) and their sums, and no more: {:?}", names);
+}
+
+/// A Python App sent without source carries its licenses/ as `pack` does:
+/// its module holds MicroPython, wasi-libc and musl. Its app.py stays.
+#[cfg(unix)]
+#[test]
+fn submit_no_source_carries_a_python_apps_licenses() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("submit-no-source-py");
+    ok(&d, &["new", "kept-py", "--lang", "python"]);
+    let p = d.join("kept-py");
+    if !have("python") {
+        return;
+    }
+    let bin = d.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let curl = bin.join("curl");
+    fs::write(
+        &curl,
+        "#!/bin/sh\ncat > /dev/null\nprintf '%s\\n201' '{\"app\":\"kept-py\",\"version\":\"0.1.0\",\"state\":\"waiting_review\",\"state_label\":\"Waiting for review\",\"page\":\"https://t/admin/my-apps/\"}'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let o = submit(&p, &[("PATH", &path), ("TOWER_APP_KEY", "tak_feed"), ("TOWER_APP_URL", "https://t/")], &["--no-source"]);
+    assert_eq!(o.status.code(), Some(0), "{}", says(&o));
+    bundle_is_whole(
+        &p.join("dist/kept-py-0.1.0.tar.gz"),
+        "kept-py-0.1.0",
+        &["app.toml", "app.wasm", "screen.toml", "licenses/micropython.txt", "licenses/wasi-libc.txt", "licenses/musl.txt", "licenses/LICENSE", "licenses/NOTICE", "SHA256SUMS"],
+    );
+    let names: Vec<String> = bundle(&p.join("dist/kept-py-0.1.0.tar.gz")).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names.len(), 9, "app.toml, app.wasm, screen.toml (words for Tower, not source), the licenses and their sums, and no more: {:?}", names);
 }
