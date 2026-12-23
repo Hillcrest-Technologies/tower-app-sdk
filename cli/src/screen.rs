@@ -269,6 +269,7 @@ enum Kind {
     List(usize),
     Whole,
     Tone,
+    Flag,
 }
 
 #[derive(Debug, Clone)]
@@ -276,6 +277,7 @@ enum Val {
     Text(String),
     List(Vec<String>),
     Whole(u32),
+    Flag(bool),
 }
 
 type Key = (&'static str, bool, Kind);
@@ -310,6 +312,7 @@ static SECTIONS: [Section; 6] = [
             ("text", true, Kind::Text(1, SAY_MAX)),
             ("tone", false, Kind::Tone),
             ("hint", false, Kind::Text(0, HINT_MAX)),
+            ("done", false, Kind::Flag),
         ],
     },
     Section {
@@ -367,6 +370,9 @@ impl Table {
             _ => 0,
         }
     }
+    pub fn flag(&self, key: &str) -> bool {
+        self.got.iter().any(|(k, v)| *k == key && matches!(v, Val::Flag(true)))
+    }
     fn close(&self) -> Result<(), String> {
         for (key, needed, _) in self.section.keys {
             if *needed && !self.has(key) {
@@ -394,6 +400,11 @@ fn value(section: &Section, key: &str, kind: Kind, raw: &str) -> Result<Val, Str
             .filter(|v| TONES.contains(&v.as_str()))
             .map(Val::Text)
             .ok_or(format!("{} must be one of {}", at, TONES.join(", "))),
+        Kind::Flag => match raw {
+            "true" => Ok(Val::Flag(true)),
+            "false" => Ok(Val::Flag(false)),
+            _ => Err(format!("{} must be true or false", at)),
+        },
     }
 }
 
@@ -518,7 +529,10 @@ impl Facts {
         Ok(())
     }
 
-    fn say(&self, t: &Table) -> Result<(), String> {
+    fn say(&self, t: &Table, started: bool) -> Result<(), String> {
+        if t.flag("done") && !started {
+            return Err(format!("screen.toml's [[say]] {} is done, and there is no [start] to be done with", t.whole("value")));
+        }
         for part in ["text", "hint"] {
             let at = format!("screen.toml's [[say]] {} {}", t.whole("value"), part);
             for name in names_in(t.text(part), &at)? {
@@ -648,7 +662,7 @@ pub fn check(text: &str, app_toml: &str, api: i32) -> Result<Counts, String> {
     }
     let mut values = HashSet::new();
     for t in many("say") {
-        f.say(t)?;
+        f.say(t, one("start").is_some())?;
         if !values.insert(t.whole("value")) {
             return Err(format!("screen.toml lists [[say]] {} twice", t.whole("value")));
         }

@@ -39,8 +39,8 @@ Python: the compiler is not inside the App.
 | Function | Returns | What it does |
 |---|---|---|
 | `tower.log(text, level=tower.INFO)` | `None` | Writes one line to the App's log. The levels are `tower.DEBUG`, `INFO`, `WARN` and `ERROR`. |
-| `tower.tag_get(name)` | `float` or `None` | The value a `[[uses]]` name reads. Returns `None` when there is no value, it is a null, or its quality is `BAD`; a `STALE` value is returned like a good one, so use `tag_read` when that matters. |
-| `tower.tag_read(name)` | `(value, quality)` or `None` | The value and its quality, so you can tell a `STALE` reading from a `GOOD` one. The value is `None` for a null. Returns `None` when the router has no value for the name. |
+| `tower.tag_get(name)` | `float` or `None` | The value a `[[uses]]` name reads. Returns `None` when there is no value, it is a null, or its quality is `BAD`. A `[[uses]]` value is `GOOD` or `BAD`, never `STALE`, and carries no time. |
+| `tower.tag_read(name)` | `(value, quality)` or `None` | The value and its quality, `GOOD` or `BAD` for a `[[uses]]` name. The value is `None` for a null. Returns `None` when the router has no value for the name. |
 | `tower.tag_publish(name, value, quality=tower.GOOD)` | `None` | Publishes a value. If the value is `None`, it publishes a null. |
 | `tower.config_get(key)` | `str` or `None` | A `[[config]]` setting: the value Tower set, else your `default`. `None` only for a key `app.toml` does not declare. A duration arrives as whole milliseconds; read a number with `float()`. |
 | `tower.write_use(use, value)` | `True` or `False` | Writes to a write `[[uses]]` name. Returns `True` when the write was sent and `False` when it came too soon after the last one (the use's `min_interval_ms`). Any other refusal raises an exception. |

@@ -3,7 +3,7 @@
 # tower-app.
 [package]
 name = "tower-app-cli"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 description = "Make, build, check and pack a Tower App"
 license = "Apache-2.0"

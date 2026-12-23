@@ -90,6 +90,59 @@ value = 999999
 text = "Done \"well\"."
 [status]
 key = "state"
+=== ok
+# done before [start] in the file, and one that says it is not
+[status]
+key = "state"
+[[say]]
+value = 3
+text = "Reached {target}."
+done = true
+[[say]]
+value = 4
+text = "Mixing."
+done = false
+[start]
+setting = "enable"
+start = "Start mixing"
+stop = "Stop mixing"
+=== ok
+# false needs no [start]
+[status]
+key = "state"
+[[say]]
+value = 4
+text = "Mixing."
+done = false
+=== refused: [[say]] 3 is done, and there is no [start] to be done with
+[status]
+key = "state"
+[[say]]
+value = 3
+text = "Reached."
+done = true
+=== refused: [[say]] done must be true or false
+[status]
+key = "state"
+[[say]]
+value = 3
+text = "Reached."
+done = "true"
+=== refused: [[say]] done must be true or false
+[status]
+key = "state"
+[[say]]
+value = 3
+text = "Reached."
+done = 1
+=== refused: [[say]] gives done twice
+[status]
+key = "state"
+[[say]]
+value = 3
+text = "Reached."
+done = true
+done = true
 === refused: unknown section [starts]
 [starts]
 === refused: unknown section [say]

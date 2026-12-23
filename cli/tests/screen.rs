@@ -229,6 +229,11 @@ value = 0
 text = "Ready. {note} is the note, target {target}."
 
 [[say]]
+value = 3
+text = "Done at {target}."
+done = true
+
+[[say]]
 value = 9
 text = "Waiting at {speed}, {left_s} left."
 tone = "problem"
@@ -254,6 +259,8 @@ THE APP'S PAGE
 
   One of these, by the number you publish as "state":
          0  Ready. {speed} is the note, target 42.5 Hz.
+         3  Done at 42.5 Hz.
+            Finished: the start button is back.
          9  [problem] Waiting at <Motor speed>, <Time left> left.
             Set the motor to automatic.
      other  Running. Last status <age>.

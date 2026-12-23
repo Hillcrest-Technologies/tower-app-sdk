@@ -38,7 +38,7 @@ on:
   workflow_call:
     inputs:
       sdk-version:
-        description: The SDK version the App is built with (the image's tag), for example 0.3.2.
+        description: The SDK version the App is built with (the image's tag), for example 0.3.4.
         type: string
         required: true
       directory:

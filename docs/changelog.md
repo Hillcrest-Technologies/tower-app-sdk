@@ -13,6 +13,33 @@ version. It becomes the next version's entry when that version is cut.
 
 **Added**
 
+- A reviewer can send you the full review of a version: every finding, numbered, with its file,
+  line and code, the AI conclusion and its reasons, and what was fixed since your earlier
+  version. It shows on the version's page on My Apps, downloads as a `.md` file, and each of
+  your people gets an email with the counts
+  ([How review works](packing.md#how-review-works)). Nothing in the SDK changes.
+- The [review checklist](review-checklist.md): the 25 checks Hillcrest reviews an App's source
+  against, by area, each with its priority. A finding that breaks one starts with its number,
+  as in *Check 13: ...*. Nothing in the SDK changes.
+- `done = true` on a [`[[say]]`](screen.md#status-and-say) in `screen.toml`: the state in which
+  your App has finished what a start asked for. While it is the current state, Tower shows the
+  start button again in place of the stop button. `check` and `preview` read it.
+
+**Changed**
+
+- A [start](screen.md#start) reaches your App with its settings, in one change, where Tower
+  knows your App's switch is off on the router. It took two before: the settings, then the
+  switch. An App that reads its settings in `app_on_config` needs no change.
+- [Python Apps](python.md): the `tower.tag_get` and `tower.tag_read` rows no longer suggest a
+  `[[uses]]` value can be `STALE`. It is `GOOD` or `BAD`, and carries no time.
+
+## 0.3.4 - 2026-12-22
+
+Needs no newer router runtime than 0.3.3: no router reads `screen.toml`, and the rest is in
+Tower and the pages. An App runs where it ran under 0.3.3.
+
+**Added**
+
 - [`screen.toml`](screen.md), an optional file beside `app.toml` that says how people meet your
   App in Tower: a start and a stop button, the values at the top, a sentence for each state,
   and the tags to suggest for equipment you know. No router reads it, so it needs no runtime

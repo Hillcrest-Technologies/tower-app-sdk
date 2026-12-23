@@ -127,7 +127,27 @@ A version you send moves through these states on My Apps:
 **See the checks** beside each version on My Apps opens what Tower found: every check with
 its result and the first line it said, the build's last 40 lines, and *Download whole log*
 for all of it. A failed build lists the checks it never reached as *Not run*. The AI review
-of your source is the reviewer's and is not shown there.
+of your source is the reviewer's, and is not shown there until the reviewer sends it to you.
+
+!!! info "Since the next SDK release"
+    The full review is new in Tower after SDK 0.3.4 ([Changelog](changelog.md#next-release)).
+
+When you have questions about a review, the reviewer can **send you the full review**. It
+appears above the checks on that same page, and *See the full review* beside the version on
+My Apps opens it:
+
+- **Findings**, numbered, High, Medium and Low, each with its file, line and the lines of
+  your source it is about. A finding that breaks a check of the
+  [review checklist](review-checklist.md) starts with it, as in *Check 13: ...*. Point at a
+  finding by its number when you reply.
+- **AI review**: the conclusion, *Fix these first* or *Nothing blocking*, and its reasons.
+- What was fixed since your earlier version.
+
+It was written by AI from your source, as advice to the reviewer; the decision is the
+reviewer's, and the note on My Apps says what it is. *Download (.md)* gives the same review as
+a file. Everyone at your partner account gets one email when it is sent, with the counts and
+no code; each person can stop it on *Your profile*. A version sent without source or a dev
+build has no AI review, so there is nothing to send.
 
 How a version gets there:
 
@@ -138,7 +158,8 @@ How a version gets there:
   package it signs and delivers to routers is the one it built.
 - **Hillcrest reviews every App** before customers can choose it, and checks every new version
   again, with what changed since the last approved version shown first. The review looks at
-  the writes, settings and network entries your App asks for, and at the source. A new
+  the writes, settings and network entries your App asks for, and at the source against the
+  [review checklist](review-checklist.md). A new
   version that asks for a new or wider write, or adds or changes a network entry, always
   waits for a reviewer.
 
@@ -148,8 +169,8 @@ How a version gets there:
 
 **Emails.** Tower can email every person of your company who has an email address when a
 version is received, when its checks fail, when changes are asked, when it is refused, when it
-is in the catalog, when it is allowed for your own customers, and when a dev build is ready to
-test. Each is on unless Hillcrest turns it off. To stop one for yourself alone, switch it off
+is in the catalog, when it is allowed for your own customers, when a dev build is ready to
+test, and when a reviewer sends you its full review. Each is on unless Hillcrest turns it off. To stop one for yourself alone, switch it off
 under **Emails** on **Your profile** (the account menu, top right), or press **Stop these
 emails** at the foot of the email; everyone else in your company still gets it. My Apps shows
 each state either way.

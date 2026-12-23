@@ -1,8 +1,10 @@
 # Your App's screens: screen.toml
 
-!!! info "Next release"
-    New in the SDK release after 0.3.3 ([Changelog](changelog.md)). Tower takes and keeps the
-    file from then on, and draws all of it.
+!!! info "Since SDK 0.3.4"
+    New in SDK 0.3.4 ([Changelog](changelog.md)). Tower takes, keeps and draws the file. An
+    older SDK sends it only with your source, never with `--no-source`, and checks nothing in
+    it: Tower checks it when you send it. `done` on a `[[say]]` is newer than 0.3.4: `check`
+    in 0.3.4 and older refuses it as an unknown key.
 
 `screen.toml` sits beside `app.toml` and says how people meet your App in Tower: a button that
 starts it, the values at the top, a sentence for each state it can be in, and the tags that fit
@@ -18,7 +20,7 @@ yours with the rules Tower holds it to:
 ```console
 $ tower-app check
 app.toml: mixer 1.0.0, api 3, ... - the router takes it
-screen.toml: a start switch, 2 values at the top, 3 state sentences, 1 profile - Tower takes it
+screen.toml: a start switch, 2 values at the top, 4 state sentences, 1 profile - Tower takes it
 ```
 
 A whole one:
@@ -45,6 +47,12 @@ text = "Ready to start."
 value = 2
 text = "Mixing at {speed}, target {target}, {left_s} left."
 tone = "good"
+
+[[say]]
+value = 3
+text = "Done. Mixed at {target}."
+tone = "good"
+done = true
 
 [[say]]
 value = 9
@@ -76,9 +84,11 @@ place of the switch, for an App that has at least one [`[[uses]]`](named-io.md).
 | `question` | optional: what Tower asks before it starts, 1 to 120 bytes |
 | `lists` | optional: up to 8 setting keys whose values the question repeats |
 
-A start reaches your App in two steps. Tower first sends the router the settings as the person
-left them, with the switch off, and turns the switch on once the router runs them; when it
-already does, only the switch is sent. A start that the router has not taken 3 minutes after
+A start reaches your App in one step where Tower knows your App runs there with the switch off:
+the settings as the person left them and the switch, on, arrive together, in one
+[`app_on_config`](settings.md#when-a-change-reaches-your-app). So read every setting again when
+the switch goes on. Otherwise Tower sends the settings first, with the switch off, and turns the
+switch on once the router runs them. A start that the router has not taken 3 minutes after
 the press is dropped, and Tower does not turn the switch on later by itself. Where your App has
 a write use, Tower asks before it starts and before it stops.
 
@@ -109,6 +119,7 @@ for one of its values. Your App sends the number; Tower holds the words.
 | `[[say]]` `text` | the sentence, 1 to 160 bytes |
 | `[[say]]` `tone` | optional: `info` (the default), `good`, `warning` or `problem` |
 | `[[say]]` `hint` | optional: what a person can do about it, up to 200 bytes |
+| `[[say]]` `done` | optional: `true` when your App has finished what a start asked for. The default is `false`. Needs `[start]` |
 
 At most 32 `[[say]]` tables. `text` and `hint` are plain text, and may name values in braces:
 `{target}` is a setting, a use or a `[[publish]]` key, shown with its unit. A name that is more
@@ -121,6 +132,16 @@ newest state is old, or is a number no `[[say]]` has, Tower says only that your 
 and how old the last state is. It never shows an old sentence as the current one.
 
 Tower shows the sentences for an App that has at least one [`[[uses]]`](named-io.md).
+
+`done = true` is for a job that ends while the switch is still on. While that sentence is the
+current one, Tower shows the start button again, and **Save without starting** beside it, in
+place of the stop button. Either press turns the switch off first: a start then turns it on
+again with the new values, and Save without starting leaves it off. An App whose only setting
+is its start switch has nothing to save, so it keeps the stop button. Your App sees the switch go
+off and on, and begins again. When the state is old, unknown or not marked, the stop button
+stays, so mark only a state in which your App writes nothing more. New values from the fleet or
+from [the settings API](settings-api.md) do not turn the switch off: your App gets them with
+the switch on, and decides itself whether to begin again.
 
 This part needs what [`[[publish]]`](manifest.md#publish) needs: api 3, edge-runtime 1.2.0 and
 Edge Light 13.7 on the router. An App on api 2 can ship every other part.
@@ -164,6 +185,8 @@ $ tower-app preview
   One of these, by the number you publish as "state":
          0  Ready to start.
          2  Mixing at <Motor speed>, target 42.5 Hz, <Time left> left.
+         3  Done. Mixed at 42.5 Hz.
+            Finished: the start button is back.
          9  [problem] Waiting: the motor isn't in automatic.
             Set the motor's operation mode to automatic.
 ...

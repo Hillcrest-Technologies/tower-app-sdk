@@ -22,7 +22,7 @@ jobs:
     uses: Hillcrest-Technologies/tower-app-sdk/.github/workflows/app.yml@main
     permissions: {contents: read, packages: read}
     with:
-      sdk-version: "0.3.3"
+      sdk-version: "0.3.4"
       tower-url: ${{ vars.TOWER_URL }}
     secrets:
       TOWER_PARTNER_KEY: ${{ secrets.TOWER_PARTNER_KEY }}
@@ -52,7 +52,7 @@ Pass these under `with:`.
 
 | Input | Default | Meaning |
 |---|---|---|
-| `sdk-version` | required | The SDK version your App is built with, for example `0.3.3`. |
+| `sdk-version` | required | The SDK version your App is built with, for example `0.3.4`. |
 | `directory` | `.` | Where `app.toml` is, when the App is not at the repository's root. |
 | `test` | none | Your own tests, as a shell command run in the App's directory, for example `cargo test`. |
 | `run` | `true` | Run the App with `tower-app run`. Set it to `false` to skip the run. |
@@ -93,7 +93,7 @@ review. Turn it on with one line under `with:`:
 
 ```yaml
     with:
-      sdk-version: "0.3.3"
+      sdk-version: "0.3.4"
       tower-url: ${{ vars.TOWER_URL }}
       dev-builds: true
 ```

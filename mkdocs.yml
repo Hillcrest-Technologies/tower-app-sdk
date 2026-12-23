@@ -66,5 +66,6 @@ nav:
   - Shipping:
       - Ways to ship an App: shipping.md
       - Packing and submitting: packing.md
+      - Review checklist: review-checklist.md
       - Publish from CI: ci.md
   - Changelog: changelog.md

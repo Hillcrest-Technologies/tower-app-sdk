@@ -20,6 +20,8 @@
 #   value = 1
 #   text = "Pumping at {motor_freq}, target {target}."
 #   tone = "good"                 info, good, warning or problem
+#   done = true                   only on a state where the job has finished:
+#                                 the Start button comes back
 #
 #   [[profile]]                   tags to suggest for one equipment profile
 #   stem = "acme-drive"

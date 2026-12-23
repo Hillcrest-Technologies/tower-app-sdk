@@ -18,7 +18,8 @@ Authorization: Bearer <key>
 ```
 
 A Hillcrest superuser makes the key for your customer's organisation and ticks **App
-settings** on it. A key without the tick is refused with a 403. The key reaches only the
+settings** on it. When they share it with your organisation, your tenant administrator gets
+it once from **API keys** in Tower's menu. A key without the tick is refused with a 403. The key reaches only the
 routers of that organisation it is limited to. Its **Writes on** switch pauses every change the key makes: while it
 is off, a `GET` still works and a `PUT` answers 403.
 

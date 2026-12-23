@@ -70,6 +70,7 @@ struct rt_client {
     char   lang[16];
     int    verbose;
     int    echo;
+    int    tag_will;
     buf_t  in;
     buf_t  out;
     size_t out_off;
@@ -95,6 +96,7 @@ typedef struct {
     char  *rec;
     size_t len;
     long long at_ms;
+    unsigned long long owner;
 } rt_tag_t;
 
 typedef struct {
@@ -131,6 +133,7 @@ struct rt {
     size_t npfds;
     rt_stats_t st;
     rt_tags_t tags;
+    unsigned long long from;
     rt_modules_t mods;
 };
 
@@ -154,6 +157,9 @@ const char *rt_json_value(const char *p, const char *end, int depth);
 typedef int (*rt_json_member_fn)(void *ctx, const char *key, size_t klen,
                                  const char *v, const char *ve);
 int  rt_json_object(const char *p, size_t n, rt_json_member_fn fn, void *ctx);
+int  rt_json_array(const char *v, const char *ve,
+                   int (*fn)(void *ctx, int k, const char *e,
+                             const char *ee), void *ctx);
 int  rt_json_key_is(const char *key, size_t klen, const char *want);
 int  rt_json_bool(const char *v, const char *ve, int *out);
 int  rt_json_string(const char *v, const char *ve, char *out, size_t outsz);
@@ -161,6 +167,7 @@ void rt_json_text(buf_t *b, const char *s);
 
 int  rt_tags_init(rt_t *rt);
 void rt_tags_free(rt_t *rt);
+void rt_tags_lost(rt_t *rt, unsigned long long cid, const char *name);
 int  rt_tag_record_valid(const char *rec, size_t len);
 
 int  rt_modules_init(rt_t *rt);
@@ -177,6 +184,7 @@ typedef struct {
     int    fd;
     buf_t  in;
     size_t max_payload;
+    int    tag_will;
 } rt_nc_t;
 
 typedef void (*rt_nc_msg_fn)(void *ctx, const char *subject,

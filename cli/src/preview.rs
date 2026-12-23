@@ -178,6 +178,9 @@ pub fn draw(name: &str, version: &str, app_toml: &str, screen_toml: &str) -> Res
             if !say.text("hint").is_empty() {
                 p.line(&format!("            {}", filled(say.text("hint"))?));
             }
+            if say.flag("done") {
+                p.line("            Finished: the start button is back.");
+            }
         }
         p.line("     other  Running. Last status <age>.");
         p.line("            Also when the number, or a value in the sentence, is old.");
