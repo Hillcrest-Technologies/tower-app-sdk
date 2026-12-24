@@ -1,10 +1,10 @@
 # Your App's screens: screen.toml
 
 !!! info "Since SDK 0.3.4"
-    New in SDK 0.3.4 ([Changelog](changelog.md)). Tower takes, keeps and draws the file. An
-    older SDK sends it only with your source, never with `--no-source`, and checks nothing in
-    it: Tower checks it when you send it. `done` on a `[[say]]` is newer than 0.3.4: `check`
-    in 0.3.4 and older refuses it as an unknown key.
+    New in SDK 0.3.4 ([Changelog](changelog.md#034-2026-12-23)), `done` on a `[[say]]`
+    included. Tower takes, keeps and draws the file. An older SDK sends it only with your
+    source, never with `--no-source`, and checks nothing in it: Tower checks it when you send
+    it.
 
 `screen.toml` sits beside `app.toml` and says how people meet your App in Tower: a button that
 starts it, the values at the top, a sentence for each state it can be in, and the tags that fit

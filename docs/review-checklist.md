@@ -1,7 +1,7 @@
 # Review checklist
 
-!!! info "Since the next SDK release"
-    The checklist is new in Tower after SDK 0.3.4 ([Changelog](changelog.md#next-release)).
+!!! info "Since SDK 0.3.4"
+    The checklist came with SDK 0.3.4 ([Changelog](changelog.md#034-2026-12-23)).
 
 Before Hillcrest adds a version to the catalog, its source is reviewed against the checks below.
 Your App controls pumps and drives at a well site, so most of them are about what it does when a

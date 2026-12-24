@@ -129,8 +129,8 @@ its result and the first line it said, the build's last 40 lines, and *Download 
 for all of it. A failed build lists the checks it never reached as *Not run*. The AI review
 of your source is the reviewer's, and is not shown there until the reviewer sends it to you.
 
-!!! info "Since the next SDK release"
-    The full review is new in Tower after SDK 0.3.4 ([Changelog](changelog.md#next-release)).
+!!! info "Since SDK 0.3.4"
+    The full review came with SDK 0.3.4 ([Changelog](changelog.md#034-2026-12-23)).
 
 When you have questions about a review, the reviewer can **send you the full review**. It
 appears above the checks on that same page, and *See the full review* beside the version on
