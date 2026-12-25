@@ -6,7 +6,7 @@
 //! Python one has app.py (and licenses/). `build` writes build/app.wasm;
 //! `pack` writes dist/. Which language is decided by Cargo.toml being
 //! there, then app.py.
-use crate::{could_not, manifest, module, preview, refused, screen, Fail};
+use crate::{could_not, manifest, module, preview, refused, screen, version, Fail};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
@@ -153,6 +153,17 @@ fn manifest_of(dir: &Path) -> Result<manifest::Summary, Fail> {
     manifest::load(&dir.join("app.toml")).map_err(refused)
 }
 
+/// app.toml, by the router's parser, with a version Tower can package
+/// (version.rs): what check, pack and submit ask. Build, preview and run
+/// take any version the router takes, so an App still runs on the desk.
+fn sendable_manifest_of(dir: &Path) -> Result<manifest::Summary, Fail> {
+    let m = manifest_of(dir)?;
+    match version::problem(&m.version) {
+        Some(why) => Err(refused(why)),
+        None => Ok(m),
+    }
+}
+
 /// screen.toml's bytes and what it declares (screen.rs), or None for an App
 /// that has none - which is not a fault: the file is optional.
 fn screen_of(dir: &Path, m: &manifest::Summary) -> Result<Option<(Vec<u8>, screen::Counts)>, Fail> {
@@ -195,6 +206,8 @@ fn screen_line(c: &screen::Counts) -> String {
     };
     let parts: Vec<String> = [
         c.start.then(|| "a start switch".to_string()),
+        some(c.advanced, "advanced setting", "advanced settings"),
+        some(c.limits, "limit", "limits"),
         some(c.shown, "value at the top", "values at the top"),
         some(c.says, "state sentence", "state sentences"),
         some(c.profiles, "profile", "profiles"),
@@ -596,7 +609,7 @@ pub fn build(dir: &Path) -> Result<(PathBuf, Vec<u8>), Fail> {
 
 pub fn check(dir: &Path) -> Result<(), Fail> {
     lang_of(dir)?;
-    let m = manifest_of(dir)?;
+    let m = sendable_manifest_of(dir)?;
     // Each api's own sections: api 2 names what the App uses by meaning,
     // api 1 names tags (apps.h, THE MANIFEST'S TWO SHAPES).
     if m.api >= 3 {
@@ -760,7 +773,7 @@ pub fn pack(dir: &Path) -> Result<(), Fail> {
 /// pack, and the bundle's path: what `tower-app submit` sends.
 pub fn pack_to(dir: &Path) -> Result<PathBuf, Fail> {
     let lang = lang_of(dir)?;
-    let m = manifest_of(dir)?;
+    let m = sendable_manifest_of(dir)?;
     // Before the build: a file Tower would refuse is said in a second.
     screen_of(dir, &m)?;
     let (_, wasm) = build(dir)?;
@@ -790,7 +803,7 @@ pub fn pack_to(dir: &Path) -> Result<PathBuf, Fail> {
 /// no_source_ok). BOUNDARY: a folder below licenses/ is not packed, since
 /// Tower refuses it as source by another name.
 pub fn pack_without_source(dir: &Path) -> Result<PathBuf, Fail> {
-    let m = manifest_of(dir)?;
+    let m = sendable_manifest_of(dir)?;
     let screen = screen_of(dir, &m)?;
     let (_, wasm) = build(dir)?;
     let p = dir.join("app.toml");

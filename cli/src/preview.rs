@@ -207,8 +207,19 @@ pub fn draw(name: &str, version: &str, app_toml: &str, screen_toml: &str) -> Res
     if !drawn.is_empty() || start.is_some() {
         p.head("  Settings");
     }
-    for s in &drawn {
+    // The fold's settings after the others, under its own line.
+    let folded = one("settings").map(|t| t.list("advanced")).unwrap_or(&[]);
+    let in_fold = |s: &Row| folded.contains(&s.text("key"));
+    let (fold, open): (Vec<&Row>, Vec<&Row>) = drawn.iter().map(|s| **s).partition(|s| in_fold(s));
+    for (i, s) in open.iter().chain(fold.iter()).enumerate() {
+        if i == open.len() {
+            p.line(&format!("    Advanced settings ({}), closed until a person opens it:", fold.len()));
+        }
         let mut notes = vec![range_of(s)];
+        if let Some(t) = many("limit").find(|t| t.text("setting") == s.text("key")) {
+            let end = |key: &str| label(&uses, "name", t.text(key)).map_or("any".to_string(), |l| format!("<{}>", l));
+            notes.push(format!("on the router {} to {}", end("min"), end("max")));
+        }
         if s.text("scope") != "router" {
             notes.push("set for the fleet, not on one router".into());
         } else if s.text("key") == by_equipment {

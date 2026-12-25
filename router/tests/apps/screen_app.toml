@@ -43,6 +43,13 @@ label = "Tank level"
 equipment = "tank"
 access = "read"
 
+[[uses]]
+name = "rated"
+label = "Rated speed"
+equipment = "motor"
+access = "read"
+unit = "rpm"
+
 [[config]]
 key = "enable"
 label = "Enable"
@@ -92,6 +99,21 @@ label = "Named as a use is"
 type = "number"
 default = 1
 scope = "router"
+
+[[config]]
+key = "ramp"
+label = "Ramp to"
+type = "number"
+unit = "Hz"
+default = 10
+scope = "router"
+
+[[config]]
+key = "wide"
+label = "A number for every router"
+type = "number"
+default = 1
+scope = "fleet"
 
 [[publish]]
 key = "state"

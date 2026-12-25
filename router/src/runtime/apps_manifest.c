@@ -728,6 +728,7 @@ static void config_close(scan_t *s)
 {
     app_manifest_t *m = s->m;
     app_config_t *c = &m->config[m->nconfig];
+    app_config_rule_t *rule = &m->config_rule[m->nconfig];
     char key[128], label[APP_LABEL_MAX + 2], word[16];
     char unit[APP_UNIT_MAX + 2];
     char choices[APP_MAX_CHOICES][APP_CHOICE_MAX + 2];
@@ -738,6 +739,7 @@ static void config_close(scan_t *s)
         NULL, "unit min max", "choices labels", "", "", "min max" };
 
     memset(c, 0, sizeof *c);
+    memset(rule, 0, sizeof *rule);
     if (!s->given[0]) {
         fail(s, "app.toml's [[config]] %d has no key", s->n_configs);
         return;
@@ -840,6 +842,10 @@ static void config_close(scan_t *s)
             return;
         }
         snprintf(c->value, sizeof c->value, "%.255s", s->raw[4]);
+        rule->has_min = s->given[6];
+        rule->has_max = s->given[7];
+        rule->min = lo;
+        rule->max = hi;
     } else if (type == APP_CFG_DURATION) {
         long lo = 0, hi = 0, d;
         if (s->given[6] && duration_of(s->raw[6], &lo) != 0) {
@@ -868,6 +874,10 @@ static void config_close(scan_t *s)
             return;
         }
         snprintf(c->value, sizeof c->value, "%ld", d);
+        rule->has_min = s->given[6];
+        rule->has_max = s->given[7];
+        rule->min = (double)lo;
+        rule->max = (double)hi;
     } else if (type == APP_CFG_SWITCH) {
         if (strcmp(s->raw[4], "true") && strcmp(s->raw[4], "false")) {
             fail(s, "app.toml's [[config]] %s default %s is not true or "
@@ -920,6 +930,10 @@ static void config_close(scan_t *s)
             return;
         }
         snprintf(c->value, sizeof c->value, "%s", d);
+        for (int i = 0; i < nch; i++)
+            snprintf(rule->choices[i], sizeof rule->choices[i], "%.*s",
+                     APP_CHOICE_MAX, choices[i]);
+        rule->nchoices = nch;
     }
     snprintf(c->key, sizeof c->key, "%.63s", key);
     c->type = type;
@@ -1780,6 +1794,73 @@ const app_pub_t *app_pub(const app_manifest_t *m, const char *key)
         if (!strcmp(m->pub[k].key, key))
             return &m->pub[k];
     return NULL;
+}
+
+int app_config_value_ok(const app_manifest_t *m, int k, const char *value,
+                        char *why, size_t whysz)
+{
+    const app_config_t *c;
+    const app_config_rule_t *r;
+    double d;
+
+    if (k < 0 || k >= m->nconfig) {
+        snprintf(why, whysz, "there is no such setting");
+        return -1;
+    }
+    c = &m->config[k];
+    r = &m->config_rule[k];
+    if (strlen(value) >= APP_CONFIG_VALUE_MAX) {
+        snprintf(why, whysz, "%s is longer than a setting holds", c->key);
+        return -1;
+    }
+    switch (c->type) {
+    case APP_CFG_NUMBER:
+        if (real_of(value, &d) != 0) {
+            snprintf(why, whysz, "%s %.40s is not a number", c->key, value);
+            return -1;
+        }
+        break;
+    case APP_CFG_DURATION: {
+        size_t digits = strspn(value, "0123456789");
+        if (!digits || digits > 9 || value[digits]) {
+            snprintf(why, whysz, "%s %.40s is not a duration in whole "
+                     "milliseconds", c->key, value);
+            return -1;
+        }
+        d = (double)strtol(value, NULL, 10);
+        if (!r->has_max && d > (double)APP_DURATION_MAX_MS) {
+            snprintf(why, whysz, "%s %.40s is longer than a day", c->key,
+                     value);
+            return -1;
+        }
+        break;
+    }
+    case APP_CFG_SWITCH:
+        if (strcmp(value, "true") && strcmp(value, "false")) {
+            snprintf(why, whysz, "%s %.40s is not true or false", c->key,
+                     value);
+            return -1;
+        }
+        return 0;
+    case APP_CFG_CHOICE:
+        for (int i = 0; i < r->nchoices; i++)
+            if (!strcmp(value, r->choices[i]))
+                return 0;
+        snprintf(why, whysz, "%s %.40s is not one of its choices", c->key,
+                 value);
+        return -1;
+    case APP_CFG_TEXT:
+        return 0;
+    default:
+        snprintf(why, whysz, "%s is untyped", c->key);
+        return -1;
+    }
+    if ((r->has_min && d < r->min) || (r->has_max && d > r->max)) {
+        snprintf(why, whysz, "%s %.40s is outside its min and max", c->key,
+                 value);
+        return -1;
+    }
+    return 0;
 }
 
 const char *app_config(const app_manifest_t *m, const char *key)

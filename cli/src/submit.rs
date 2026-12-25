@@ -100,11 +100,9 @@ pub fn answer(status: u16, body: &str) -> Result<String, Fail> {
 
 /// Tower's dev build spelling (apps/partners/dev_builds.py, DEV): digits
 /// and dots, then -dev.N. Tower decides what such a version is; this only
-/// says so in the line submit prints (2026-12-19).
+/// says so in the line submit prints (2026-12-19). The rule is version.rs's.
 pub fn is_dev(version: &str) -> bool {
-    let Some((base, n)) = version.split_once("-dev.") else { return false };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    digits(n) && base.split('.').all(digits)
+    crate::version::is_dev(version)
 }
 
 pub fn submit(dir: &Path, tower: Option<String>, no_source: bool) -> Result<(), Fail> {

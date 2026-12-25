@@ -274,7 +274,7 @@ version = "0.1.0"
 
 [[package]]
 name = "tower-app-cli"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "cc",
  "flate2",

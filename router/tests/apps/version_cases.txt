@@ -1,0 +1,56 @@
+# App version spellings, the cases both readers of them run.
+#
+# apps/partners/test_version_cases.py runs them through Tower's intake rule
+# (apps/catalog/wasm_publish.version_problem on dev_builds.packaged) and
+# agent-c/apps-sdk/cli/tests/cli.rs through tower-app check's (cli/src/
+# version.rs), so `tower-app check`, `pack` and `submit` refuse on the
+# author's desk the version Tower would refuse when it is sent (the dev build
+# test on a lab router, 2026-12-25: 0.1.0-dev.x, v0.1.0-dev.1 and 0.1.0-beta.1
+# all packed, and Tower refused each at intake).
+#
+# THE FORMAT: one case a line, "ok <version>" or "refused <version>". Lines
+# that are empty or start with # are notes. A version holds no space (the
+# router's manifest parser refuses one before either rule is asked).
+#
+# BOUNDARY: the spelling alone. A dev number sent before ("Use dev.3") and
+# the 32-character limit are Tower's and the router parser's, asked
+# elsewhere; neither belongs in this file.
+
+# Digits and dots.
+ok 1
+ok 1.2
+ok 1.2.0
+ok 10.0.31
+ok 0.0.0
+# One pre-release suffix, in the Debian spelling the packages use.
+ok 1.2.0~alpha
+ok 1.2.0~beta.1
+ok 1.2.0~beta1
+ok 1.2.0~pre.4
+ok 1.2.0~rc.12
+ok 1.2.0~rc
+# A partner's dev build: -dev.N, packaged as ~pre.N.
+ok 1.2.0-dev.1
+ok 2-dev.0
+ok 0.1.0-dev.41
+
+refused v1.2.0
+refused 1.2.0-beta.1
+refused 1.2.0-rc1
+refused 1.2.0-dev
+refused 1.2.0-dev.
+refused 1.2.0-dev.x
+refused v0.1.0-dev.1
+refused 0.1.0-DEV.1
+refused 1.2.0-dev.1.2
+refused 1.2.0~dev.1
+refused 1.2.0~gamma.1
+refused 1.2.0~beta.1~rc.1
+refused 1..2
+refused .1.2
+refused 1.2.
+refused 1.2.0+build.5
+refused 1.2.0_beta1
+refused 1.2.0-1
+refused one
+refused 1.2.0~BETA.1

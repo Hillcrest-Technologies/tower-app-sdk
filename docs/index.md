@@ -69,7 +69,9 @@ to customers (see [Packing and submitting](packing.md)).
 3. Hillcrest reviews it (a dev build is not reviewed). Tower packages it for each router
    family and signs the package.
 4. A customer's administrator chooses the App for their routers in Tower and approves the
-   writes and connections it asks for. Tower delivers it, and the router starts it.
+   writes and connections it asks for. Tower delivers it, and the router starts it. The other
+   Apps on that router keep running, and an update keeps your App's settings (see
+   [When a new version of your App arrives](settings.md#when-a-new-version-of-your-app-arrives)).
 
 Submitting is open: `tower-app submit` sends a version with a key your partner account makes
 on the **My Apps** page in Tower, where each version shows how far it has got (see

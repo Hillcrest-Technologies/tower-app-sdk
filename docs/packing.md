@@ -66,6 +66,16 @@ catalog ([Dev builds](ci.md#dev-builds) says who can install it). Each number is
 a resend says "1.2.0-dev.3 was sent before. Use dev.4." `check`, `pack` and `submit` take a
 dev version as they take any other; CI can stamp the number for you.
 
+!!! info "Changed in SDK 0.3.5"
+    Before 0.3.5, Tower refused such a version only when it arrived
+    ([Changelog](changelog.md#035-2026-12-25)).
+
+`check`, `pack` and `submit` refuse a version Tower cannot package, before anything is built
+or sent, with the sentence Tower would say: digits and dots, such as `1.2.0`, with at most one
+`~alpha`, `~beta`, `~pre` or `~rc` suffix, such as `1.2.0~beta.1`, or `-dev.N` for a dev
+build. `v1.2.0`, `1.2.0-beta.1` and `1.2.0-dev.x` are refused. `build` and `run` still take any
+version, so an App with one runs on your desk.
+
 ## Sending without source
 
 ```sh

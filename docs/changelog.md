@@ -9,7 +9,12 @@ ran before and does not now. A page that describes something new or changed carr
 The top entry, *Next release*, holds what is in the SDK's repository and not yet in a
 version. It becomes the next version's entry when that version is cut.
 
-## Next release
+## 0.3.5 - 2026-12-25
+
+Needs no newer router runtime than 0.3.4: the version check, the link, the image's App host
+and `screen.toml`'s `[settings]` and `[[limit]]` are on your desk or in Tower, and no router
+reads them. One App restarting alone needs edge-runtime 1.2.4 on the router; nothing in your
+App changes for it. An App runs where it ran under 0.3.4.
 
 **Added**
 
@@ -18,11 +23,35 @@ version. It becomes the next version's entry when that version is cut.
   ([How review works](packing.md#how-review-works)). Nothing in the SDK changes.
 - [Equipment and named values](named-io.md#reading-and-writing-on-the-router) says how many
   digits a reading has: six for a scaled or float register, all of them for a whole-number one.
+  Nothing in the SDK changes.
+- [`[settings]`](screen.md#settings) in `screen.toml`: `advanced` lists the settings Tower keeps
+  in a closed fold. `tower-app check` and `preview` know it. No router reads it.
+- [`[[limit]]`](screen.md#limit) in `screen.toml`: the uses that hold the lowest and highest value
+  the equipment takes for a number. Tower shows them under the field and refuses a save or a
+  start outside them. The settings API does not.
+- From edge-runtime 1.2.4, installing, updating or removing an App starts, restarts or stops
+  that App alone: the other Apps keep running. An update keeps the settings the new version
+  still declares with the same type and whose values pass its checks, until Tower's settings
+  for it arrive; until then it reads no uses, writes nothing and opens no network
+  ([When a new version of your App arrives](settings.md#when-a-new-version-of-your-app-arrives)).
+  A runtime update or a reboot still restarts every App, and so does removing an App whose
+  package was built before this release. Nothing in the SDK changes.
 
 **Changed**
 
+- `tower-app check`, `pack` and `submit` refuse a version Tower cannot package, such as
+  `v1.2.0`, `1.2.0-beta.1` or `1.2.0-dev.x`, before anything is built or sent, with the
+  sentence Tower would say ([Packing](packing.md#submit)). Before, Tower refused it on arrival.
 - The `screen.toml` that `tower-app new` writes links its keys at
   `https://docs.wellremote.net/latest/screen/`. The old address opened no page.
+- `tower-app run` works in the SDK image on a Mac with an Apple chip. There the image runs
+  under emulation, and in 0.3.4 every App ended with signal 4, because the image's App host
+  used an x86 instruction the emulation does not have. The image's App host is built without
+  it now; Apps and routers are not affected.
+- An App's page in Tower: the stop button stands at the top, an open page of a started App is
+  read again every 10 seconds, a write shows its newest value, and an approval says what
+  changed since the last approved version and asks once ([`screen.toml`](screen.md)). Nothing in
+  the SDK changes.
 
 ## 0.3.4 - 2026-12-23
 
@@ -304,6 +333,7 @@ Tower knows which runtime each router has and holds an App back from one that is
 
 | edge-runtime | Date | What it brings for Apps |
 |---|---|---|
+| 1.2.4 | 2026-12-25 | Installing, updating or removing an App starts, restarts or stops that App alone, and an update keeps the settings the new version still declares with the same type and whose values pass its checks, until Tower's settings for it arrive ([When a new version of your App arrives](settings.md#when-a-new-version-of-your-app-arrives)). |
 | 1.2.0 | 2026-12-21 | api 3: an App connects out over TCP, UDP or TLS to the hosts its `[[network]]` tables list, once Tower turns its network on for the router (the router does TLS 1.2 with its own CA bundle and the entry's `ca` pin, blocks its own LAN, VPN and Tower's host, and counts every byte), and sends the values its `[[publish]]` tables list to the platform. An App's `app.<name>.latched` reaches Tower, which turns its `enable` off; a delivered settings change reaches a running App, in `app_on_config` or by a restart, and waits and is tried again when the router has no memory to hold it. |
 | 1.1 | 2026-12-18 | The stable cut of 1.1~beta.8. |
 | 1.1~beta.8 | 2026-12-17 | Fresh reads, a write's answer and the store (SDK 0.3.0). |

@@ -68,7 +68,7 @@ fn check_follows_the_shared_screen_cases() {
         }
     }
     // A reader that found far fewer would pass on nothing.
-    assert!(good >= 7 && bad >= 85, "{} ok and {} refused", good, bad);
+    assert!(good >= 12 && bad >= 109, "{} ok and {} refused", good, bad);
 }
 
 #[test]
@@ -218,6 +218,13 @@ stop = "Stop mixing"
 question = "Start mixing now?"
 lists = ["target"]
 
+[settings]
+advanced = ["note", "every"]
+
+[[limit]]
+setting = "target"
+max = "speed"
+
 [show]
 uses = ["speed_set", "speed"]
 
@@ -272,7 +279,8 @@ THE APP'S PAGE
 
   Settings
     Motor kind                Big, two speeds   (one of: Small / Big, two speeds; from the router's equipment, once approved)
-    Target speed              42.5 Hz   (0 to 60 Hz)
+    Target speed              42.5 Hz   (0 to 60 Hz; on the router any to <Motor speed>)
+    Advanced settings (2), closed until a person opens it:
     Step every                90 s   (5 s to 10 min; set for the fleet, not on one router)
     Note                      {speed}
     [Start mixing...]  [Save without starting]

@@ -10,6 +10,14 @@
 #   question = "Start pumping now?"
 #   lists = ["target"]            the settings the question repeats
 #
+#   [settings]                    settings few people change, in a closed fold
+#   advanced = ["settle_time"]
+#
+#   [[limit]]                     the equipment's own limits for a number
+#   setting = "target"
+#   min = "min_freq"              a [[uses]] each, or only one of the two
+#   max = "max_freq"
+#
 #   [show]                        up to four values at the top
 #   uses = ["motor_freq"]
 #

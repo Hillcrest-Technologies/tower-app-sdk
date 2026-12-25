@@ -232,6 +232,69 @@ fn check_follows_the_shared_manifest_cases() {
     assert!(ok_n >= 8 && refused_n >= 164, "{} ok and {} refused cases in {}", ok_n, refused_n, path.display());
 }
 
+/// The version spellings Tower takes (agent-c/tests/apps/version_cases.txt,
+/// read by Tower's intake test too): `check` takes each "ok" one and
+/// refuses each "refused" one with the sentence saying what Tower takes.
+#[test]
+fn check_follows_the_shared_version_cases() {
+    let path = shared().join("version_cases.txt");
+    let src = fs::read_to_string(&path).unwrap();
+    let (mut ok_n, mut refused_n) = (0, 0);
+    for (i, line) in src.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let (want, version) = line.split_once(' ').expect("a case is \"ok <version>\" or \"refused <version>\"");
+        let d = scratch(&format!("version-{}", i));
+        fs::write(d.join("app.toml"), format!("name = \"a\"\nversion = \"{}\"\napi = 2\n", version)).unwrap();
+        let o = run(&d, &["check"]);
+        match want {
+            "ok" => {
+                ok_n += 1;
+                assert_eq!(o.status.code(), Some(0), "{} should pass:\n{}", version, says(&o));
+            }
+            "refused" => {
+                refused_n += 1;
+                assert_eq!(o.status.code(), Some(1), "{} should be refused:\n{}", version, says(&o));
+                assert!(
+                    says(&o).contains(&format!("version {} is not one Tower can package", version)),
+                    "{}: {}",
+                    version,
+                    says(&o)
+                );
+            }
+            other => panic!("an unknown case head: {}", other),
+        }
+    }
+    // The file shipped with 14 ok and 20 refused cases; a reader that found
+    // far fewer read the format wrong.
+    assert!(ok_n >= 14 && refused_n >= 20, "{} ok and {} refused cases in {}", ok_n, refused_n, path.display());
+}
+
+/// pack, and so submit, refuse such a version before anything is built.
+#[test]
+fn pack_refuses_a_version_tower_cannot_package_before_building() {
+    let d = scratch("version-pack");
+    fs::create_dir_all(d.join("src")).unwrap();
+    fs::write(d.join("src/main.c"), "int main(void) { return 0; }\n").unwrap();
+    fs::write(d.join("app.toml"), "name = \"a\"\nversion = \"0.1.0-dev.x\"\napi = 2\n").unwrap();
+    let o = run(&d, &["pack"]);
+    assert_eq!(o.status.code(), Some(1), "{}", says(&o));
+    assert!(says(&o).contains("version 0.1.0-dev.x is not one Tower can package"), "{}", says(&o));
+    assert!(!d.join("build").exists(), "nothing is built: {}", says(&o));
+    // A key of the right shape and no Tower to reach: the refusal comes
+    // first, so nothing is sent anywhere.
+    let o = Command::new(BIN)
+        .current_dir(&d)
+        .args(["submit", "--tower", "https://tower.invalid"])
+        .env("TOWER_APP_KEY", "test_key_shape_only")
+        .output()
+        .expect("tower-app runs");
+    assert_eq!(o.status.code(), Some(1), "{}", says(&o));
+    assert!(says(&o).contains("is not one Tower can package"), "{}", says(&o));
+}
+
 /// An api-3 manifest: check says where the App may connect too.
 #[test]
 fn check_counts_an_api_3_app_s_network() {

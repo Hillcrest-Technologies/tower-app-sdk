@@ -65,6 +65,10 @@ At most 32 entries.
 A key the type doesn't take is refused by name: a `switch` with a `unit`, a `number` with
 `choices`. `min` must not be above `max`, and the default must lie between them.
 
+How the form looks is [`screen.toml`](screen.md)'s: which settings are
+[advanced](screen.md#settings), in a closed fold, and which numbers have
+[limits of the equipment's own](screen.md#limit), read on each router.
+
 Your own software can read and change router settings through Tower's API too:
 [Settings from your software](settings-api.md).
 
@@ -154,3 +158,40 @@ restart in your [store](#a-latch-tower-turns-off).
     package, by itself, to every router whose collector Tower configures, with Edge Light 12.6
     or newer polling in bus mode - nearly every router. On any other router your App runs on
     its defaults. [`tower-app run`](testing.md#grants-and-mappings) lets you try Tower's values.
+
+## When a new version of your App arrives
+
+!!! info "Since edge-runtime 1.2.4"
+    Before it, installing, updating or removing any App restarted every App on the router, and
+    an updated App started on its defaults until Tower's settings for the new version arrived.
+
+When a router installs, updates or removes your App, only your App starts, restarts or stops.
+Every other App keeps running, with what it holds in memory, and the router's readings and
+writes carry on. The old version is stopped before the new one starts, so two versions never
+run at once.
+
+An update keeps the settings the old version had, until Tower's settings for the new version
+reach the router (usually seconds later). A setting is kept when the new version still
+declares it, with the same type, and the old value passes the new version's checks (`min`,
+`max`, its `choices`). Otherwise that setting starts on its new default, and the router's
+Apps log says which one and why. So:
+
+- Renaming a key, or changing its type (for example from `number` to `text`), starts it on
+  its default, even when the old value would read as the new type.
+- Narrowing a range or removing a choice starts a value outside it on its default.
+- Changing a default moves every setting that stood at the old one, saved or not, to the new
+  one. A value somebody had saved is back when Tower's settings arrive. The log does not name
+  these.
+
+Until Tower's settings for the new version arrive, the new version **reads none of its uses,
+writes nothing and opens no network connection**: those are approved for each version, and an
+approval for the old one does not carry. Your App should cope with a use that answers nothing
+for a few seconds after an update, as it would with a missing reading.
+
+What still restarts every App:
+
+- An update of the router runtime itself (`edge-runtime`), and a router reboot. An App
+  started then runs on its defaults until Tower's settings arrive, as before.
+- Removing an App whose package Tower built before this release: its removal step is the old
+  one. Installing and updating are not affected.
+- A router runtime older than 1.2.4: every install, update or removal restarts every App.

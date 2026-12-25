@@ -27,6 +27,7 @@ mod project;
 mod run;
 mod screen;
 mod submit;
+mod version;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

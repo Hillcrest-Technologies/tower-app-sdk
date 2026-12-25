@@ -20,7 +20,7 @@ yours with the rules Tower holds it to:
 ```console
 $ tower-app check
 app.toml: mixer 1.0.0, api 3, ... - the router takes it
-screen.toml: a start switch, 2 values at the top, 4 state sentences, 1 profile - Tower takes it
+screen.toml: a start switch, 1 advanced setting, 1 limit, 2 values at the top, 4 state sentences, 1 profile - Tower takes it
 ```
 
 A whole one:
@@ -32,6 +32,14 @@ start = "Start mixing"
 stop = "Stop mixing"
 question = "Start mixing now?"
 lists = ["target"]
+
+[settings]
+advanced = ["settle"]
+
+[[limit]]
+setting = "target"
+min = "lowest"
+max = "highest"
 
 [show]
 uses = ["speed", "speed_set"]
@@ -75,7 +83,8 @@ not_needed = ["mode"]
 ## `[start]`
 
 The setting that starts and stops your App. With it Tower shows a start and a stop button in
-place of the switch, for an App that has at least one [`[[uses]]`](named-io.md).
+place of the switch, for an App that has at least one [`[[uses]]`](named-io.md). The stop button
+stands at the top, beside what your App says, for as long as the switch is on.
 
 | Key | Value |
 |---|---|
@@ -101,11 +110,56 @@ Export [`app_on_config`](settings.md#when-a-change-reaches-your-app) so a change
 without a restart. An App that stops itself for safety keeps
 [a latch](settings.md#a-latch-tower-turns-off), which turns the switch off in Tower too.
 
+## `[settings]`
+
+!!! info "Since SDK 0.3.5"
+    New in SDK 0.3.5 ([Changelog](changelog.md#035-2026-12-25)). An SDK up to 0.3.4 refuses
+    `[settings]` and `[[limit]]`.
+
+`advanced` lists the keys of the [`[[config]]`](settings.md) settings few people change, 1 to 32
+of them. Tower puts them in a closed fold, **Advanced settings (8)**, under the others. They
+are saved with the rest whether the fold is open or not, and it opens by itself when a value in
+it is refused. The start setting can't be one: it is a button.
+
+## `[[limit]]`
+
+The range in your `app.toml` is one for every router. The equipment on one router often takes
+less: a drive set up for 35 to 60 Hz. When your App reads those two ends, name them here, and
+the setting's field shows them:
+
+```toml
+[[limit]]
+setting = "target"
+min = "lowest"
+max = "highest"
+```
+
+| Key | Value |
+|---|---|
+| `setting` | the key of a [`[[config]]`](settings.md) of type `number`, scope `router`, in one `[[limit]]` only |
+| `min`, `max` | the [`[[uses]]`](named-io.md) names whose readings are the lowest and highest value here. One of them may be left out |
+
+Two different uses, on one `[[equipment]]`, and in the setting's own unit where both say one. At
+most 32 tables.
+
+Under the field Tower says "35 to 60 Hz on this" and your equipment's `label`, and refuses a
+save or a start with a value outside it. The readings only narrow the setting's own `min` and
+`max`, never widen them. When a reading is missing or old, or the two leave no range, Tower
+shows and holds the range in your `app.toml`.
+
+This is help for the person at the page, not a safeguard. A reading can be a poll interval
+old, and the fleet's values and [the settings API](settings-api.md) are held to your `app.toml`
+alone. So your App still checks the value against the equipment before it writes.
+
 ## `[show]`
 
 `uses` lists up to four [`[[uses]]`](named-io.md) names, reads or writes. Their newest readings
 stand at the top of your App's screen, each with its age. They are the readings the platform
-has, so they can be a poll interval old, and more on a router that is offline.
+has, so they can be a poll interval old, and more on a router that is offline. For a write,
+Tower shows what your App last wrote, "written 12 s ago", when that is newer than the reading.
+
+While your App is started, or runs and has no start switch, an open screen reads them and the
+state again every 10 seconds.
 
 ## `[status]` and `[[say]]`
 
@@ -129,7 +183,9 @@ not changed from one that stopped coming.
 
 Call `publish` with the state on every tick: the router sends it once per `every`. When the
 newest state is old, or is a number no `[[say]]` has, Tower says only that your App is running
-and how old the last state is. It never shows an old sentence as the current one.
+and how old the last state is. It never shows an old sentence as the current one. A state your
+App sent before the router took its newest settings is an old one too: Tower says "Settings
+sent" and waits up to a minute for the next.
 
 Tower shows the sentences for an App that has at least one [`[[uses]]`](named-io.md).
 
@@ -168,7 +224,9 @@ Each `[[profile]]` is about one profile on one of your `[[equipment]]` keys:
 | `not_needed` | optional: read uses this equipment has no tag for |
 
 At least one of the last three, at most 64 tables, and a stem once per equipment. Suggestions
-grant nothing: the administrator sees each tag, can pick another, and approves. A tag the
+grant nothing: the administrator sees each tag, can pick another, and approves. For a new
+version Tower shows them what changed since the last approved one: a tag, a write's range or
+how often it may go out, and uses added or removed. A tag the
 profile does not have is not filled in. A use in `not_needed` can be approved with no tag, and
 `tag_get` then answers `TOWER_E_NONE` for it as for
 [any use mapped to nothing](named-io.md#using-them-from-your-code), so your App must work

@@ -97,6 +97,13 @@ typedef struct {
 } app_config_t;
 
 typedef struct {
+    int    has_min, has_max;
+    double min, max;
+    char   choices[APP_MAX_CHOICES][APP_CHOICE_MAX + 1];
+    int    nchoices;
+} app_config_rule_t;
+
+typedef struct {
     char   name[APP_USE_MAX + 1];
     char   equipment[APP_ROLE_MAX + 1];
     int    write;
@@ -151,6 +158,7 @@ typedef struct {
     int  nreads;
     app_config_t config[APP_MAX_CONFIG];
     int  nconfig;
+    app_config_rule_t config_rule[APP_MAX_CONFIG];
     app_write_t writes[APP_MAX_WRITES];
     int  nwrites;
     char equipment[APP_MAX_ROLES][APP_ROLE_MAX + 1];
@@ -202,6 +210,8 @@ int  app_may_read(const app_manifest_t *m, const char *name);
 int  app_may_publish(const app_manifest_t *m, const char *name);
 const char *app_config(const app_manifest_t *m, const char *key);
 int  app_config_key_valid(const char *k);
+int  app_config_value_ok(const app_manifest_t *m, int k, const char *value,
+                         char *why, size_t whysz);
 const app_use_t *app_use(const app_manifest_t *m, const char *name);
 const app_net_t *app_net(const app_manifest_t *m, const char *name);
 const app_pub_t *app_pub(const app_manifest_t *m, const char *key);
@@ -222,6 +232,12 @@ const app_write_t *app_grant_use(const app_grant_set_t *gs,
 const char *app_grant_value(const app_grant_set_t *gs, const char *key);
 int  app_use_tag(const app_grant_set_t *gs, const app_manifest_t *m,
                  const char *name, char *out, size_t outsz);
+int  app_grants_carry(app_grant_set_t *out, const app_grant_set_t *gs,
+                      const app_manifest_t *m, const app_config_t *was,
+                      int nwas,
+                      void (*dropped)(void *ctx, const char *key,
+                                      const char *why),
+                      void *ctx);
 void app_grants_expand(app_grant_set_t *gs, const app_manifest_t *m);
 const app_write_t *app_grant_find(const app_grant_set_t *gs,
                                   const char *role, const char *reg,

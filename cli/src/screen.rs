@@ -28,6 +28,7 @@ const STEM_MAX: usize = 200;
 const CHOICE_VALUE_MAX: usize = 255;
 const REG_MAX: usize = 95;
 const MAX_USES: usize = 32;
+const MAX_CONFIG: usize = 32;
 const VALUE_MAX: u32 = 999_999;
 /// The slowest a value a sentence rests on may be sent: Tower shows a
 /// sentence as current only while its number is.
@@ -38,6 +39,8 @@ const TONES: [&str; 4] = ["info", "good", "warning", "problem"];
 #[derive(Debug, Default, PartialEq)]
 pub struct Counts {
     pub start: bool,
+    pub advanced: usize,
+    pub limits: usize,
     pub shown: usize,
     pub says: usize,
     pub profiles: usize,
@@ -190,12 +193,14 @@ struct Setting {
     kind: String,
     router: bool,
     on: bool,
+    unit: String,
     choices: Vec<String>,
 }
 
 struct Use {
     name: String,
     equipment: String,
+    unit: String,
     write: bool,
 }
 
@@ -246,12 +251,18 @@ pub fn facts(toml: &str) -> Facts {
         let text = |k: &str| quoted(raw(k)).unwrap_or_default();
         match name.as_str() {
             "equipment" => f.equipment.push(text("key")),
-            "uses" => f.uses.push(Use { name: text("name"), equipment: text("equipment"), write: text("access") == "write" }),
+            "uses" => f.uses.push(Use {
+                name: text("name"),
+                equipment: text("equipment"),
+                unit: text("unit"),
+                write: text("access") == "write",
+            }),
             "config" => f.settings.push(Setting {
                 key: text("key"),
                 kind: text("type"),
                 router: text("scope") == "router",
                 on: raw("default") == "true",
+                unit: text("unit"),
                 choices: list(raw("choices"), 16).unwrap_or_default(),
             }),
             "publish" => f.publish.push((text("key"), every_ms(&text("every")))),
@@ -290,7 +301,7 @@ pub struct Section {
     keys: &'static [Key],
 }
 
-static SECTIONS: [Section; 6] = [
+static SECTIONS: [Section; 8] = [
     Section {
         name: "start",
         most: 0,
@@ -300,6 +311,16 @@ static SECTIONS: [Section; 6] = [
             ("stop", true, Kind::Text(1, BUTTON_MAX)),
             ("question", false, Kind::Text(1, QUESTION_MAX)),
             ("lists", false, Kind::List(8)),
+        ],
+    },
+    Section { name: "settings", most: 0, keys: &[("advanced", true, Kind::List(MAX_CONFIG))] },
+    Section {
+        name: "limit",
+        most: MAX_CONFIG,
+        keys: &[
+            ("setting", true, Kind::Text(1, 63)),
+            ("min", false, Kind::Text(1, 63)),
+            ("max", false, Kind::Text(1, 63)),
         ],
     },
     Section { name: "show", most: 0, keys: &[("uses", true, Kind::List(4))] },
@@ -529,6 +550,46 @@ impl Facts {
         Ok(())
     }
 
+    fn advanced(&self, t: &Table, start: Option<&Table>) -> Result<(), String> {
+        let at = "screen.toml's [settings] advanced";
+        twice(t.list("advanced"), at)?;
+        for key in t.list("advanced") {
+            if self.setting(key).is_none() {
+                return Err(format!("{} names {}, which no [[config]] declares", at, key));
+            }
+            if start.is_some_and(|s| s.text("setting") == key) {
+                return Err(format!("{} names {}, the start switch", at, key));
+            }
+        }
+        Ok(())
+    }
+
+    /// One [[limit]]: its uses are on one equipment and in the setting's own
+    /// unit, or Tower would refuse the wrong values.
+    fn limit(&self, t: &Table) -> Result<(), String> {
+        let name = t.text("setting");
+        let at = format!("screen.toml's [[limit]] {}", name);
+        let s = self.setting(name).ok_or_else(|| format!("{} names a setting no [[config]] declares", at))?;
+        if s.kind != "number" || !s.router {
+            return Err(format!("{} must be on a [[config]] of type number and scope \"router\"", at));
+        }
+        let mut ends: Vec<&Use> = Vec::new();
+        for end in ["min", "max"].into_iter().filter(|e| t.has(e)) {
+            let key = t.text(end);
+            let u = self.used(key).ok_or_else(|| format!("{} {} names {}, which no [[uses]] declares", at, end, key))?;
+            if !u.unit.is_empty() && !s.unit.is_empty() && u.unit != s.unit {
+                return Err(format!("{} {} names {}, which is in {} and the setting in {}", at, end, key, u.unit, s.unit));
+            }
+            ends.push(u);
+        }
+        match ends[..] {
+            [] => Err(format!("{} says nothing: give it a min or a max", at)),
+            [low, high] if low.name == high.name => Err(format!("{} has {} as both min and max", at, low.name)),
+            [low, high] if low.equipment != high.equipment => Err(format!("{} has its min and max on two equipment", at)),
+            _ => Ok(()),
+        }
+    }
+
     fn say(&self, t: &Table, started: bool) -> Result<(), String> {
         if t.flag("done") && !started {
             return Err(format!("screen.toml's [[say]] {} is done, and there is no [start] to be done with", t.whole("value")));
@@ -621,8 +682,8 @@ impl Facts {
 
 /// screen.toml's text held to `app_toml`, which the router's parser has
 /// taken and which says `api`: what it declares, or Tower's sentence
-/// refusing it. The order is Tower's: [start], [show], [status], each
-/// [[say]], [profile_setting], then each [[profile]].
+/// refusing it. The order is Tower's: [start], [settings], each [[limit]],
+/// [show], [status], each [[say]], [profile_setting], then each [[profile]].
 pub fn check(text: &str, app_toml: &str, api: i32) -> Result<Counts, String> {
     if text.len() > SCREEN_MAX {
         return Err(format!("screen.toml is more than {} bytes", SCREEN_MAX));
@@ -639,6 +700,16 @@ pub fn check(text: &str, app_toml: &str, api: i32) -> Result<Counts, String> {
     let many = |name: &'static str| tables.iter().filter(move |t| t.section.name == name);
     if let Some(t) = one("start") {
         f.start(t)?;
+    }
+    if let Some(t) = one("settings") {
+        f.advanced(t, one("start"))?;
+    }
+    let mut limited = HashSet::new();
+    for t in many("limit") {
+        f.limit(t)?;
+        if !limited.insert(t.text("setting")) {
+            return Err(format!("screen.toml lists [[limit]] {} twice", t.text("setting")));
+        }
     }
     let shown = one("show").map(|t| t.list("uses")).unwrap_or(&[]);
     twice(shown, "screen.toml's [show] uses")?;
@@ -678,7 +749,14 @@ pub fn check(text: &str, app_toml: &str, api: i32) -> Result<Counts, String> {
             return Err(format!("screen.toml lists [[profile]] {} on equipment {} twice", t.text("stem"), t.text("equipment")));
         }
     }
-    Ok(Counts { start: one("start").is_some(), shown: shown.len(), says, profiles: many("profile").count() })
+    Ok(Counts {
+        start: one("start").is_some(),
+        advanced: one("settings").map_or(0, |t| t.list("advanced").len()),
+        limits: limited.len(),
+        shown: shown.len(),
+        says,
+        profiles: many("profile").count(),
+    })
 }
 
 #[cfg(test)]

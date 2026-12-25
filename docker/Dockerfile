@@ -17,7 +17,7 @@
 # those (CI publishes the same build to Tower's private registry for its App
 # builder; a partner builds it themselves):
 #
-#   docker build -t tower-app-sdk:0.3.4 -f agent-c/apps-sdk/docker/Dockerfile .
+#   docker build -t tower-app-sdk:0.3.5 -f agent-c/apps-sdk/docker/Dockerfile .
 #
 # The tag's version is tower-app's (cli/Cargo.toml): that is the tag
 # `tower-app run` looks for. BOUNDARY: the edge-runtime here is built from

@@ -19,7 +19,7 @@ router host `run` needs. Everything below
 works the same inside it:
 
 ```sh
-docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/hillcrest-technologies/tower-app-sdk:0.3.4 bash
+docker run --rm -it -v "$PWD:/work" -w /work ghcr.io/hillcrest-technologies/tower-app-sdk:0.3.5 bash
 ```
 
 On Linux, run it as yourself, so that what `tower-app new` and `build` write in your project
@@ -27,13 +27,13 @@ is yours and not root's (`tower-app run` does the same):
 
 ```sh
 docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home ghcr.io/hillcrest-technologies/tower-app-sdk:0.3.4 bash
+  -e HOME=/tmp -e CARGO_HOME=/tmp/cargo-home ghcr.io/hillcrest-technologies/tower-app-sdk:0.3.5 bash
 ```
 
 On macOS and Windows, `tower-app run` uses that image by itself when Docker is installed
 (see [Testing with run](testing.md)). It looks for it as `tower-app-sdk:<version>`, where
-`<version>` is the one `tower-app --version` prints (`tower-app 0.3.4 (host api 1)` is
-0.3.4; "host api 1" is the version of the host functions, which every manifest `api` uses), so tag the image you pulled with that name once, or set `TOWER_APP_IMAGE` to its
+`<version>` is the one `tower-app --version` prints (`tower-app 0.3.5 (host api 1)` is
+0.3.5; "host api 1" is the version of the host functions, which every manifest `api` uses), so tag the image you pulled with that name once, or set `TOWER_APP_IMAGE` to its
 full name:
 
 ```sh

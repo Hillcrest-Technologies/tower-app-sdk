@@ -57,7 +57,7 @@ next one starts. Comments start with `#`. An array may span lines.
 | Key | Required | Value |
 |---|---|---|
 | `name` | yes | 1 to 59 letters, digits, `_`, `@`, `+` and `-`, quoted. Your tags are published under `app.<name>.` |
-| `version` | yes | quoted, 1 to 32 characters |
+| `version` | yes | quoted, 1 to 32 characters; to send it to Tower, digits and dots with at most one `~alpha`, `~beta`, `~pre` or `~rc` suffix (`1.2.0`, `1.2.0~beta.1`), or `-dev.N` for a [dev build](packing.md#submit) (`1.2.0-dev.3`) |
 | `api` | yes | `2`, `3` with `[[network]]` or `[[publish]]` (or `1`, deprecated) |
 | `description` | no | quoted, at most 200 bytes: what the App does, shown to administrators |
 | `memory_pages` | no | 1 to 64 pages of 64 KiB the App may use; default 16. The C and Rust starters use 2, the Python starter 8 |
