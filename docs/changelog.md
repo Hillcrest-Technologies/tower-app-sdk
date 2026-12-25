@@ -11,6 +11,14 @@ version. It becomes the next version's entry when that version is cut.
 
 ## Next release
 
+**Added**
+
+- A finding that does not apply can be answered with a code comment: the next review checks it
+  against the code and marks the finding *Explained*
+  ([How review works](packing.md#how-review-works)). Nothing in the SDK changes.
+- [Equipment and named values](named-io.md#reading-and-writing-on-the-router) says how many
+  digits a reading has: six for a scaled or float register, all of them for a whole-number one.
+
 **Changed**
 
 - The `screen.toml` that `tower-app new` writes links its keys at

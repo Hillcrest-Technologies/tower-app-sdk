@@ -141,7 +141,14 @@ My Apps opens it:
   [review checklist](review-checklist.md) starts with it, as in *Check 13: ...*. Point at a
   finding by its number when you reply.
 - **AI review**: the conclusion, *Fix these first* or *Nothing blocking*, and its reasons.
-- What was fixed since your earlier version.
+- What was fixed since your earlier version, and what your code explains (below).
+
+**If a finding does not apply**, describe in a code comment at that line how your code already
+handles it, and send the next version. The next review checks the comment against the code: when
+the code bears it out, the finding reads *Explained*, with your comment and the code that shows
+it. A comment the code does not bear out leaves the finding open. Write about the code, not to
+the reviewer: text that addresses the reviewer is itself a finding. The decision stays the
+reviewer's.
 
 It was written by AI from your source, as advice to the reviewer; the decision is the
 reviewer's, and the note on My Apps says what it is. *Download (.md)* gives the same review as

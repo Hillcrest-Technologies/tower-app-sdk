@@ -92,6 +92,15 @@ tick ([Limits](limits.md)). Its value is your App's alone and is not sent to the
 from the equipment is good or bad, never stale. It carries no time: to know how old a value
 is, note `now_ms()` when `app_on_tag` hands you each new one, or ask `read_now`.
 
+**How many digits a value has.** A register with a scale or an offset, and a float register,
+gives a number rounded to six significant digits: `54.96`, never `54.959999084`, and `1234567.8`
+arrives as `1234570`. A whole-number register with neither gives its number exactly (a 64-bit one
+only up to 2^53, as a value is a double), and a coil gives 0 or 1. It is the same for a polled
+value, for `read_now` and for the value `write_req` reads back. Nothing is rounded after that:
+sums and differences of readings carry the usual floating-point error, so compare them with a
+tolerance. A value read back can also differ from the one you wrote by the register's own step.
+[Settings](settings.md) and stored values are not rounded.
+
 **How a write goes out.** A write is sent at once, not on the next poll, whatever the
 register's interval: a holding register with function 06 (16 when the value takes more than
 one register), a coil with function 05. `write_req` hands the register's value read back
